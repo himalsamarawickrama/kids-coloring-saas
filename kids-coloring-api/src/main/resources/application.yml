@@ -1,0 +1,35 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/colorjoy}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:postgres}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+
+app:
+  frontend-url: ${FRONTEND_URL:http://localhost:5173}
+  cors:
+    allowed-origins: ${CORS_ORIGINS:http://localhost:5173}
+  jwt:
+    secret: ${JWT_SECRET:change-this-256-bit-secret-key-for-production-use-only-1234567890}
+    access-ttl-minutes: 15
+    refresh-ttl-days: 30
+  storage:
+    cdn-base-url: ${CDN_BASE_URL:https://assets.colorjoy.example}
+    signing-secret: ${STORAGE_SIGN_SECRET:local-dev-asset-signing-secret}
+    signed-url-ttl-seconds: 300
+  google:
+    client-id: ${GOOGLE_CLIENT_ID:YOUR_GOOGLE_CLIENT_ID}
+  paddle:
+    environment: ${PADDLE_ENV:sandbox}
+    api-key: ${PADDLE_API_KEY:pdl_sdbx_placeholder}
+    webhook-secret: ${PADDLE_WEBHOOK_SECRET:pdl_ntfset_placeholder}
+    monthly-price-id: ${PADDLE_PRICE_MONTHLY:pri_01m90pdv110sym4ehpf4r0j80c}
+    yearly-price-id: ${PADDLE_PRICE_YEARLY:pri_01m90pg9q1ke3q472nzxy9qbcy}

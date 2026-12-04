@@ -1,0 +1,9 @@
+node_modules/
+dist/
+target/
+.env
+.env.local
+.idea/
+*.iml
+*.log
+kids-coloring-api/src/main/resources/application-local.yml
