@@ -1,227 +1,191 @@
-﻿import type { BrushStroke, ColoringPageData, ToolType } from './types';
-import React, { useMemo, useRef, useState } from 'react';
-import { BrushLayer } from './layers/BrushLayer';
+import React, { useCallback, useRef, useState } from 'react';
+import { BrushStroke, Point, ToolType } from './types';
+import { BrushLayer, buildSmoothSvgPath } from './layers/BrushLayer';
 import { FillLayer } from './layers/FillLayer';
 import { OutlineLayer } from './layers/OutlineLayer';
 
 interface SvgStageProps {
-  page: ColoringPageData;
+  svgContent: string;
+  viewBox?: string;
+  tool: ToolType;
+  color: string;
+  brushSize: number;
   fills: Record<string, string>;
   strokes: BrushStroke[];
-  activeTool: ToolType;
-  activeColor: string;
-  brushSize: number;
-  onFillRegion: (regionId: string) => void;
-  onCommitStroke: (stroke: BrushStroke) => void;
+  onFillRegion: (regionId: string, color: string) => void;
+  onAddStroke: (stroke: BrushStroke) => void;
+  svgRef?: React.RefObject<SVGSVGElement | null>;
 }
 
 export const SvgStage: React.FC<SvgStageProps> = ({
-  page,
+  svgContent,
+  viewBox = '0 0 800 600',
+  tool,
+  color,
+  brushSize,
   fills,
   strokes,
-  activeTool,
-  activeColor,
-  brushSize,
   onFillRegion,
-  onCommitStroke,
+  onAddStroke,
+  svgRef: externalRef,
 }) => {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const hitCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const internalRef = useRef<SVGSVGElement | null>(null);
+  const svgRef = externalRef || internalRef;
+  const activePathRef = useRef<SVGPathElement | null>(null);
 
-  const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
-  const [activeStroke, setActiveStroke] = useState<BrushStroke | null>(null);
+  const isDrawingRef = useRef(false);
+  const livePointsRef = useRef<Point[]>([]);
+  const activeMetaRef = useRef<{ id: string; color: string; size: number; opacity: number } | null>(null);
+  const rafIdRef = useRef<number | null>(null);
+  const [activeStrokePreview, setActiveStrokePreview] = useState<BrushStroke | null>(null);
 
-  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
-  const gestureLockRef = useRef<'none' | 'drawing' | 'pinching'>('none');
-  const lastPinchRef = useRef<{ dist: number; midX: number; midY: number } | null>(null);
+  const toSvgPoint = useCallback(
+    (clientX: number, clientY: number): Point | null => {
+      const svg = svgRef.current;
+      if (!svg) return null;
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return null;
+      const pt = svg.createSVGPoint();
+      pt.x = clientX;
+      pt.y = clientY;
+      const transformed = pt.matrixTransform(ctm.inverse());
+      return { x: transformed.x, y: transformed.y };
+    },
+    [svgRef]
+  );
 
-  const compiledRegions = useMemo(() => {
-    return [...page.regions].reverse().map((r) => ({
-      id: r.id,
-      path: new Path2D(r.d),
-    }));
-  }, [page.regions]);
+  const flushPathToDom = useCallback(() => {
+    rafIdRef.current = null;
+    const pathEl = activePathRef.current;
+    const meta = activeMetaRef.current;
+    if (!pathEl || !meta) return;
+    pathEl.setAttribute('d', buildSmoothSvgPath(livePointsRef.current));
+    pathEl.setAttribute('stroke', meta.color);
+    pathEl.setAttribute('stroke-width', String(meta.size));
+    pathEl.setAttribute('opacity', String(meta.opacity));
+  }, []);
 
-  const hitTestRegion = (svgX: number, svgY: number): string | null => {
-    if (!hitCanvasRef.current) {
-      hitCanvasRef.current = document.createElement('canvas');
-    }
-    const ctx = hitCanvasRef.current.getContext('2d');
-    if (!ctx) return null;
+  const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
 
-    for (const item of compiledRegions) {
-      if (ctx.isPointInPath(item.path, svgX, svgY)) {
-        return item.id;
+    if (tool === 'fill') {
+      const target = e.target as Element | null;
+      const regionEl = target?.closest('[data-region-id]') || target;
+      const regionId =
+        regionEl?.getAttribute('data-region-id') ||
+        regionEl?.id ||
+        null;
+      if (regionId) {
+        onFillRegion(regionId, color);
       }
+      return;
     }
-    return null;
-  };
 
-  const clientToSvgCoords = (clientX: number, clientY: number) => {
-    const el = containerRef.current;
-    if (!el) return { x: 0, y: 0 };
-    const rect = el.getBoundingClientRect();
-    const normX = (clientX - rect.left) / rect.width;
-    const normY = (clientY - rect.top) / rect.height;
-    return {
-      x: normX * page.viewBox.width,
-      y: normY * page.viewBox.height,
+    const pt = toSvgPoint(e.clientX, e.clientY);
+    if (!pt) return;
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture errors on older Safari versions
+    }
+
+    const strokeColor = tool === 'eraser' ? '#FFFFFF' : color;
+    const strokeOpacity = tool === 'marker' ? 0.45 : 1;
+    const meta = {
+      id: `stroke-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      color: strokeColor,
+      size: brushSize,
+      opacity: strokeOpacity,
     };
-  };
 
-  const handlePointerDown = (e: React.PointerEvent) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
-    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    isDrawingRef.current = true;
+    livePointsRef.current = [pt];
+    activeMetaRef.current = meta;
 
-    if (pointersRef.current.size >= 2) {
-      gestureLockRef.current = 'pinching';
-      setActiveStroke(null);
-      const pts = Array.from(pointersRef.current.values());
-      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      lastPinchRef.current = {
-        dist,
-        midX: (pts[0].x + pts[1].x) / 2,
-        midY: (pts[0].y + pts[1].y) / 2,
-      };
-      return;
-    }
-
-    if (gestureLockRef.current !== 'none') return;
-
-    const svgPt = clientToSvgCoords(e.clientX, e.clientY);
-    const hitRegionId = hitTestRegion(svgPt.x, svgPt.y);
-
-    if (activeTool === 'fill') {
-      if (hitRegionId) {
-        onFillRegion(hitRegionId);
-      }
-      return;
-    }
-
-    gestureLockRef.current = 'drawing';
-    const pressure = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.6;
-    setActiveStroke({
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      regionId: hitRegionId,
-      color: activeColor,
-      baseWidth: brushSize,
-      isEraser: activeTool === 'eraser',
-      points: [{ x: svgPt.x, y: svgPt.y, pressure }],
+    setActiveStrokePreview({
+      ...meta,
+      points: [pt],
     });
   };
 
-  const handlePointerMove = (e: React.PointerEvent) => {
-    if (!pointersRef.current.has(e.pointerId)) return;
-    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
-    if (gestureLockRef.current === 'pinching' && pointersRef.current.size >= 2) {
-      const pts = Array.from(pointersRef.current.values());
-      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      const midX = (pts[0].x + pts[1].x) / 2;
-      const midY = (pts[0].y + pts[1].y) / 2;
-
-      if (lastPinchRef.current && lastPinchRef.current.dist > 0) {
-        const scaleFactor = dist / lastPinchRef.current.dist;
-        const dx = midX - lastPinchRef.current.midX;
-        const dy = midY - lastPinchRef.current.midY;
-
-        setTransform((prev) => ({
-          scale: Math.min(4, Math.max(0.85, prev.scale * scaleFactor)),
-          x: prev.x + dx,
-          y: prev.y + dy,
-        }));
-      }
-      lastPinchRef.current = { dist, midX, midY };
-      return;
-    }
-
-    if (gestureLockRef.current === 'drawing' && activeStroke) {
-      const svgPt = clientToSvgCoords(e.clientX, e.clientY);
-      const pressure = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.6;
-      setActiveStroke((prev) =>
-        prev
-          ? {
-              ...prev,
-              points: [...prev.points, { x: svgPt.x, y: svgPt.y, pressure }],
-            }
-          : null
-      );
-    }
-  };
-
-  const handlePointerUpOrCancel = (e: React.PointerEvent) => {
-    pointersRef.current.delete(e.pointerId);
-
-    if (gestureLockRef.current === 'drawing' && activeStroke) {
-      onCommitStroke(activeStroke);
-      setActiveStroke(null);
-    }
-
-    if (pointersRef.current.size === 0) {
-      gestureLockRef.current = 'none';
-      lastPinchRef.current = null;
-    }
-  };
-
-  const handleWheel = (e: React.WheelEvent) => {
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!isDrawingRef.current) return;
     e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.1 : 0.9;
-    setTransform((prev) => ({
-      ...prev,
-      scale: Math.min(4, Math.max(0.85, prev.scale * factor)),
-    }));
+
+    // Use coalesced events on iOS/iPadOS/modern browsers for ultra-smooth curves
+    const nativeEvt = e.nativeEvent as PointerEvent;
+    const events =
+      typeof nativeEvt.getCoalescedEvents === 'function'
+        ? nativeEvt.getCoalescedEvents()
+        : [nativeEvt];
+
+    for (const ev of events) {
+      const pt = toSvgPoint(ev.clientX, ev.clientY);
+      if (!pt) continue;
+      const prev = livePointsRef.current[livePointsRef.current.length - 1];
+      if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 1.2) {
+        livePointsRef.current.push(pt);
+      }
+    }
+
+    if (rafIdRef.current === null) {
+      rafIdRef.current = requestAnimationFrame(flushPathToDom);
+    }
+  };
+
+  const finishStroke = () => {
+    if (!isDrawingRef.current) return;
+    isDrawingRef.current = false;
+
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+
+    const meta = activeMetaRef.current;
+    const points = [...livePointsRef.current];
+
+    if (activePathRef.current) {
+      activePathRef.current.setAttribute('d', '');
+    }
+    activeMetaRef.current = null;
+    livePointsRef.current = [];
+    setActiveStrokePreview(null);
+
+    if (meta && points.length > 0) {
+      onAddStroke({
+        ...meta,
+        points,
+      });
+    }
   };
 
   return (
     <div
-      className="relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-900"
-      style={{ touchAction: 'none' }}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUpOrCancel}
-      onPointerCancel={handlePointerUpOrCancel}
-      onWheel={handleWheel}
+      className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-3xl bg-white shadow-inner select-none"
+      style={{ touchAction: 'none', WebkitUserSelect: 'none' }}
     >
-      {transform.scale !== 1 && (
-        <button
-          type="button"
-          onClick={() => setTransform({ scale: 1, x: 0, y: 0 })}
-          className="absolute top-3 right-3 z-20 rounded-full bg-slate-800/90 px-3 py-1.5 text-xs font-semibold text-white shadow-md backdrop-blur"
-        >
-          Reset Zoom ({Math.round(transform.scale * 100)}%)
-        </button>
-      )}
-
-      <div
-        ref={containerRef}
-        style={{
-          transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})`,
-          transformOrigin: 'center center',
-        }}
-        className="relative aspect-square h-[min(76vh,86vw)] w-[min(76vh,86vw)] rounded-3xl bg-white shadow-2xl"
+      <svg
+        ref={svgRef}
+        viewBox={viewBox}
+        className="h-full w-full max-h-[75vh] touch-none select-none"
+        style={{ touchAction: 'none' }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={finishStroke}
+        onPointerCancel={finishStroke}
       >
-        <svg
-          viewBox={`0 0 ${page.viewBox.width} ${page.viewBox.height}`}
-          className="pointer-events-none absolute inset-0 h-full w-full rounded-3xl"
-        >
-          <FillLayer regions={page.regions} fills={fills} />
-        </svg>
-
+        <rect x="0" y="0" width="100%" height="100%" fill="#FFFFFF" />
+        <FillLayer svgContent={svgContent} fills={fills} />
         <BrushLayer
-          width={page.viewBox.width}
-          height={page.viewBox.height}
-          regions={page.regions}
           strokes={strokes}
-          activeStroke={activeStroke}
+          activeStroke={activeStrokePreview}
+          activePathRef={activePathRef}
         />
-
-        <svg
-          viewBox={`0 0 ${page.viewBox.width} ${page.viewBox.height}`}
-          className="pointer-events-none absolute inset-0 h-full w-full rounded-3xl"
-        >
-          <OutlineLayer outlines={page.outlines} />
-        </svg>
-      </div>
+        <OutlineLayer svgContent={svgContent} />
+      </svg>
     </div>
   );
 };

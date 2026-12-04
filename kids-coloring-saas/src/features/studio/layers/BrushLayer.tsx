@@ -1,146 +1,77 @@
-﻿import type { BrushStroke, SvgRegion } from '../types';
-import React, { useEffect, useRef } from 'react';
-import { buildRegionClipPath } from '../clipUtils';
+import React, { useMemo } from 'react';
+import { BrushStroke, Point } from '../types';
 
 interface BrushLayerProps {
-  width: number;
-  height: number;
-  regions: SvgRegion[];
   strokes: BrushStroke[];
   activeStroke: BrushStroke | null;
+  activePathRef?: React.RefObject<SVGPathElement | null>;
 }
 
-function drawSingleStroke(
-  ctx: CanvasRenderingContext2D,
-  regions: SvgRegion[],
-  stroke: BrushStroke
-) {
-  if (stroke.points.length === 0) return;
-
-  ctx.save();
-  const { path, fillRule } = buildRegionClipPath(regions, stroke.regionId);
-  ctx.clip(path, fillRule);
-
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.globalCompositeOperation = stroke.isEraser ? 'destination-out' : 'source-over';
-  ctx.strokeStyle = stroke.isEraser ? 'rgba(0,0,0,1)' : stroke.color;
-  ctx.fillStyle = stroke.isEraser ? 'rgba(0,0,0,1)' : stroke.color;
-
-  const pts = stroke.points;
-  if (pts.length === 1) {
-    const r = (stroke.baseWidth * (pts[0].pressure || 0.5)) / 2;
-    ctx.beginPath();
-    ctx.arc(pts[0].x, pts[0].y, Math.max(2, r), 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    for (let i = 1; i < pts.length; i++) {
-      const p0 = pts[i - 1];
-      const p1 = pts[i];
-      const pressure = (p0.pressure + p1.pressure) / 2 || 0.5;
-      ctx.lineWidth = Math.max(3, stroke.baseWidth * (0.5 + pressure * 0.8));
-      ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
-      ctx.stroke();
-    }
+export function buildSmoothSvgPath(points: Point[]): string {
+  if (points.length === 0) return '';
+  if (points.length === 1) {
+    const p = points[0];
+    return `M ${p.x.toFixed(1)} ${p.y.toFixed(1)} L ${(p.x + 0.1).toFixed(1)} ${(p.y + 0.1).toFixed(1)}`;
+  }
+  if (points.length === 2) {
+    return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)} L ${points[1].x.toFixed(1)} ${points[1].y.toFixed(1)}`;
   }
 
-  ctx.restore();
+  let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  for (let i = 1; i < points.length - 1; i++) {
+    const midX = ((points[i].x + points[i + 1].x) / 2).toFixed(1);
+    const midY = ((points[i].y + points[i + 1].y) / 2).toFixed(1);
+    d += ` Q ${points[i].x.toFixed(1)} ${points[i].y.toFixed(1)}, ${midX} ${midY}`;
+  }
+  const last = points[points.length - 1];
+  d += ` L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`;
+  return d;
 }
 
+const StaticStrokes = React.memo<{ strokes: BrushStroke[] }>(({ strokes }) => (
+  <>
+    {strokes.map((stroke) => {
+      const d = buildSmoothSvgPath(stroke.points);
+      if (!d) return null;
+      return (
+        <path
+          key={stroke.id}
+          d={d}
+          fill="none"
+          stroke={stroke.color}
+          strokeWidth={stroke.size}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={stroke.opacity ?? 1}
+        />
+      );
+    })}
+  </>
+));
+
 export const BrushLayer: React.FC<BrushLayerProps> = ({
-  width,
-  height,
-  regions,
   strokes,
   activeStroke,
+  activePathRef,
 }) => {
-  const committedCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const liveCanvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  const snapshotCacheRef = useRef(new Map<number, ImageData>());
-  const prevStrokesRef = useRef<BrushStroke[]>([]);
-
-  const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
-
-  useEffect(() => {
-    const canvas = committedCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const prev = prevStrokesRef.current;
-    const isAppend =
-      strokes.length === prev.length + 1 &&
-      prev.every((s, idx) => s.id === strokes[idx]?.id);
-
-    ctx.save();
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    if (isAppend) {
-      drawSingleStroke(ctx, regions, strokes[strokes.length - 1]);
-      if (strokes.length % 10 === 0) {
-        snapshotCacheRef.current.set(
-          strokes.length,
-          ctx.getImageData(0, 0, canvas.width, canvas.height)
-        );
-      }
-    } else {
-      let startIdx = 0;
-      ctx.clearRect(0, 0, width, height);
-
-      for (let k = strokes.length; k >= 10; k--) {
-        const snap = snapshotCacheRef.current.get(k);
-        if (snap && prev[k - 1]?.id === strokes[k - 1]?.id) {
-          ctx.putImageData(snap, 0, 0);
-          startIdx = k;
-          break;
-        }
-      }
-
-      for (const key of snapshotCacheRef.current.keys()) {
-        if (key > strokes.length) snapshotCacheRef.current.delete(key);
-      }
-
-      for (let i = startIdx; i < strokes.length; i++) {
-        drawSingleStroke(ctx, regions, strokes[i]);
-      }
-    }
-
-    ctx.restore();
-    prevStrokesRef.current = strokes;
-  }, [strokes, regions, width, height, dpr]);
-
-  useEffect(() => {
-    const canvas = liveCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    ctx.save();
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, width, height);
-    if (activeStroke) {
-      drawSingleStroke(ctx, regions, activeStroke);
-    }
-    ctx.restore();
-  }, [activeStroke, regions, width, height, dpr]);
+  const activeD = useMemo(
+    () => (activeStroke ? buildSmoothSvgPath(activeStroke.points) : ''),
+    [activeStroke]
+  );
 
   return (
-    <>
-      <canvas
-        ref={committedCanvasRef}
-        width={width * dpr}
-        height={height * dpr}
-        className="pointer-events-none absolute inset-0 h-full w-full"
+    <g className="brush-layer" style={{ pointerEvents: 'none' }}>
+      <StaticStrokes strokes={strokes} />
+      <path
+        ref={activePathRef}
+        d={activeD}
+        fill="none"
+        stroke={activeStroke?.color ?? 'transparent'}
+        strokeWidth={activeStroke?.size ?? 12}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={activeStroke?.opacity ?? 1}
       />
-      <canvas
-        ref={liveCanvasRef}
-        width={width * dpr}
-        height={height * dpr}
-        className="pointer-events-none absolute inset-0 h-full w-full"
-      />
-    </>
+    </g>
   );
 };
