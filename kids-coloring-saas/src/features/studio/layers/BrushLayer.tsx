@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { BrushStroke, Point } from '../types';
+import type { BrushStroke, Point } from '../types';
 
 interface BrushLayerProps {
   strokes: BrushStroke[];

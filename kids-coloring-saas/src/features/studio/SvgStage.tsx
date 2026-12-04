@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { BrushStroke, Point, ToolType } from './types';
+import type { BrushStroke, Point, ToolType } from './types';
 import { BrushLayer, buildSmoothSvgPath } from './layers/BrushLayer';
 import { FillLayer } from './layers/FillLayer';
 import { OutlineLayer } from './layers/OutlineLayer';
