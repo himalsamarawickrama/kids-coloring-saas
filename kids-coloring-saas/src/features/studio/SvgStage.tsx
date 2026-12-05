@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { BrushStroke, ColoringPageData, StrokePoint, SvgRegion, ToolType } from './types';
-import { BrushLayer, buildSmoothSvgPath } from './layers/BrushLayer';
+import type { BrushStroke, ColoringPageData, StrokePoint, ToolType } from './types';
+import { BrushLayer, renderAllStrokesToCanvas } from './layers/BrushLayer';
 import { FillLayer } from './layers/FillLayer';
 import { OutlineLayer } from './layers/OutlineLayer';
 
@@ -24,19 +24,6 @@ interface TransformState {
 const MIN_SCALE = 1;
 const MAX_SCALE = 4.5;
 
-function buildClipPathD(regions: SvgRegion[], region: SvgRegion): string {
-  let d = region.d;
-  if (region.subtractIds?.length) {
-    for (const subId of region.subtractIds) {
-      const sub = regions.find((r) => r.id === subId);
-      if (sub) {
-        d += ` ${sub.d}`;
-      }
-    }
-  }
-  return d;
-}
-
 export const SvgStage: React.FC<SvgStageProps> = ({
   page,
   fills,
@@ -49,20 +36,11 @@ export const SvgStage: React.FC<SvgStageProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const activePathRef = useRef<SVGPathElement | null>(null);
-  const activeCorePathRef = useRef<SVGPathElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const isDrawingRef = useRef(false);
-  const livePointsRef = useRef<StrokePoint[]>([]);
-  const activeMetaRef = useRef<{
-    id: string;
-    regionId: string | null;
-    color: string;
-    baseWidth: number;
-    isEraser: boolean;
-  } | null>(null);
+  const activeStrokeRef = useRef<BrushStroke | null>(null);
   const rafIdRef = useRef<number | null>(null);
-  const [activeStrokePreview, setActiveStrokePreview] = useState<BrushStroke | null>(null);
 
   // Two-finger pinch-to-zoom & pan state
   const isPinchingRef = useRef(false);
@@ -77,6 +55,12 @@ export const SvgStage: React.FC<SvgStageProps> = ({
 
   const [transform, setTransform] = useState<TransformState>({ scale: 1, x: 0, y: 0 });
   const transformRef = useRef<TransformState>({ scale: 1, x: 0, y: 0 });
+
+  const regions = page?.regions ?? [];
+  const outlines = page?.outlines ?? [];
+  const vbWidth = page?.viewBox?.width || 800;
+  const vbHeight = page?.viewBox?.height || 600;
+  const viewBoxStr = `0 0 ${vbWidth} ${vbHeight}`;
 
   const updateTransform = useCallback((next: TransformState) => {
     const clampedScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, next.scale));
@@ -103,57 +87,43 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     setTransform(finalState);
   }, []);
 
-  const regions = page?.regions ?? [];
-  const outlines = page?.outlines ?? [];
-  const vbWidth = page?.viewBox?.width || 800;
-  const vbHeight = page?.viewBox?.height || 600;
-  const viewBoxStr = `0 0 ${vbWidth} ${vbHeight}`;
+  const toSvgPoint = useCallback(
+    (clientX: number, clientY: number, pressure = 0.5): StrokePoint | null => {
+      const svg = svgRef.current;
+      if (!svg) return null;
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      const x = ((clientX - rect.left) / rect.width) * vbWidth;
+      const y = ((clientY - rect.top) / rect.height) * vbHeight;
+      return { x, y, pressure };
+    },
+    [vbWidth, vbHeight]
+  );
 
-  const toSvgPoint = useCallback((clientX: number, clientY: number, pressure = 0.5): StrokePoint | null => {
-    const svg = svgRef.current;
-    if (!svg) return null;
-    const ctm = svg.getScreenCTM();
-    if (!ctm) return null;
-    const pt = svg.createSVGPoint();
-    pt.x = clientX;
-    pt.y = clientY;
-    const transformed = pt.matrixTransform(ctm.inverse());
-    return { x: transformed.x, y: transformed.y, pressure };
-  }, []);
-
-  const flushPathToDom = useCallback(() => {
+  const flushCanvas = useCallback(() => {
     rafIdRef.current = null;
-    const pathEl = activePathRef.current;
-    const coreEl = activeCorePathRef.current;
-    const meta = activeMetaRef.current;
-    if (!pathEl || !meta) return;
-
-    const d = buildSmoothSvgPath(livePointsRef.current);
-    const strokeColor = meta.isEraser ? '#FFFFFF' : meta.color;
-
-    pathEl.setAttribute('d', d);
-    pathEl.setAttribute('stroke', strokeColor);
-    pathEl.setAttribute('stroke-width', String(meta.baseWidth));
-
-    if (coreEl) {
-      coreEl.setAttribute('d', d);
-      coreEl.setAttribute('stroke', strokeColor);
-      coreEl.setAttribute('stroke-width', String(Math.max(2, meta.baseWidth * 0.62)));
-    }
-  }, []);
+    if (!canvasRef.current) return;
+    renderAllStrokesToCanvas(
+      canvasRef.current,
+      vbWidth,
+      vbHeight,
+      regions,
+      strokes,
+      activeStrokeRef.current
+    );
+  }, [vbWidth, vbHeight, regions, strokes]);
 
   const cancelActiveStroke = useCallback(() => {
     isDrawingRef.current = false;
+    activeStrokeRef.current = null;
     if (rafIdRef.current !== null) {
       cancelAnimationFrame(rafIdRef.current);
       rafIdRef.current = null;
     }
-    if (activePathRef.current) activePathRef.current.setAttribute('d', '');
-    if (activeCorePathRef.current) activeCorePathRef.current.setAttribute('d', '');
-    activeMetaRef.current = null;
-    livePointsRef.current = [];
-    setActiveStrokePreview(null);
-  }, []);
+    if (canvasRef.current) {
+      renderAllStrokesToCanvas(canvasRef.current, vbWidth, vbHeight, regions, strokes, null);
+    }
+  }, [vbWidth, vbHeight, regions, strokes]);
 
   const findRegionIdAtPoint = (clientX: number, clientY: number): string | null => {
     const elements = document.elementsFromPoint(clientX, clientY);
@@ -179,40 +149,39 @@ export const SvgStage: React.FC<SvgStageProps> = ({
       if (!pt) return;
 
       const isEraser = activeTool === 'eraser';
-      const meta = {
+      isDrawingRef.current = true;
+      activeStrokeRef.current = {
         id: `stroke-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         regionId,
         color: isEraser ? '#FFFFFF' : activeColor,
         baseWidth: brushSize,
         isEraser,
+        points: [pt],
       };
 
-      isDrawingRef.current = true;
-      livePointsRef.current = [pt];
-      activeMetaRef.current = meta;
-
-      setActiveStrokePreview({
-        ...meta,
-        points: [pt],
-      });
+      if (rafIdRef.current === null) {
+        rafIdRef.current = requestAnimationFrame(flushCanvas);
+      }
     },
-    [activeColor, activeTool, brushSize, onFillRegion, toSvgPoint]
+    [activeColor, activeTool, brushSize, flushCanvas, onFillRegion, toSvgPoint]
   );
 
   const appendPointAt = useCallback(
     (clientX: number, clientY: number, pressure = 0.5) => {
-      if (!isDrawingRef.current) return;
+      if (!isDrawingRef.current || !activeStrokeRef.current) return;
       const pt = toSvgPoint(clientX, clientY, pressure);
       if (!pt) return;
-      const prev = livePointsRef.current[livePointsRef.current.length - 1];
+
+      const pts = activeStrokeRef.current.points;
+      const prev = pts[pts.length - 1];
       if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 1.0) {
-        livePointsRef.current.push(pt);
+        pts.push(pt);
         if (rafIdRef.current === null) {
-          rafIdRef.current = requestAnimationFrame(flushPathToDom);
+          rafIdRef.current = requestAnimationFrame(flushCanvas);
         }
       }
     },
-    [flushPathToDom, toSvgPoint]
+    [flushCanvas, toSvgPoint]
   );
 
   const finishDraw = useCallback(() => {
@@ -224,30 +193,23 @@ export const SvgStage: React.FC<SvgStageProps> = ({
       rafIdRef.current = null;
     }
 
-    const meta = activeMetaRef.current;
-    const points = [...livePointsRef.current];
+    const completed = activeStrokeRef.current;
+    activeStrokeRef.current = null;
 
-    if (activePathRef.current) activePathRef.current.setAttribute('d', '');
-    if (activeCorePathRef.current) activeCorePathRef.current.setAttribute('d', '');
-    activeMetaRef.current = null;
-    livePointsRef.current = [];
-    setActiveStrokePreview(null);
-
-    if (meta && points.length > 0) {
+    if (completed && completed.points.length > 0) {
       onCommitStroke({
-        ...meta,
-        points,
+        ...completed,
+        points: [...completed.points],
       });
     }
   }, [onCommitStroke]);
 
-  // Native non-passive touch listeners on the stage container (100% reliable on iPhone Safari)
+  // Native non-passive touch listeners for iPhone Safari
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
     const handleTouchStart = (e: TouchEvent) => {
-      // Ignore taps on the zoom control buttons
       if ((e.target as HTMLElement)?.closest('[data-zoom-controls]')) return;
       e.preventDefault();
 
@@ -360,8 +322,6 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     updateTransform({ scale: 1, x: 0, y: 0 });
   };
 
-  const allRegionsD = regions.map((r) => r.d).join(' ');
-
   return (
     <div
       ref={containerRef}
@@ -416,79 +376,20 @@ export const SvgStage: React.FC<SvgStageProps> = ({
         <svg
           ref={svgRef}
           viewBox={viewBoxStr}
-          className="h-full w-full max-h-[78vh] rounded-3xl bg-[#FDFBF7] shadow-lg touch-none select-none"
+          className="h-full w-full max-h-[78vh] rounded-3xl bg-white shadow-lg touch-none select-none"
           style={{ touchAction: 'none' }}
         >
-          <defs>
-            {/* Realistic Wax Crayon / Colored Pencil Edge Grain Filter */}
-            <filter id="crayon-texture" x="-5%" y="-5%" width="110%" height="110%">
-              <feTurbulence
-                type="fractalNoise"
-                baseFrequency="0.65"
-                numOctaves="3"
-                seed="4"
-                result="grain"
-              />
-              <feDisplacementMap
-                in="SourceGraphic"
-                in2="grain"
-                scale="3.2"
-                xChannelSelector="R"
-                yChannelSelector="G"
-              />
-            </filter>
-
-            {/* Subtle Cold-Press Drawing Paper Texture */}
-            <filter id="paper-grain" x="0%" y="0%" width="100%" height="100%">
-              <feTurbulence
-                type="fractalNoise"
-                baseFrequency="0.8"
-                numOctaves="2"
-                seed="2"
-                result="paperNoise"
-              />
-              <feColorMatrix
-                type="matrix"
-                values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0.04 0"
-              />
-            </filter>
-
-            <clipPath id="clip-all-regions" clipRule="nonzero">
-              <path d={allRegionsD} />
-            </clipPath>
-            {regions.map((region) => (
-              <clipPath
-                key={region.id}
-                id={`clip-region-${region.id}`}
-                clipRule={region.subtractIds?.length ? 'evenodd' : 'nonzero'}
-              >
-                <path d={buildClipPathD(regions, region)} />
-              </clipPath>
-            ))}
-          </defs>
-
-          {/* Warm Drawing Paper Base */}
-          <rect x="0" y="0" width={vbWidth} height={vbHeight} fill="#FDFBF7" />
-
+          <rect x="0" y="0" width={vbWidth} height={vbHeight} fill="#FFFFFF" />
           <FillLayer regions={regions} fills={fills} />
           <BrushLayer
-            strokes={strokes}
-            activeStroke={activeStrokePreview}
-            activePathRef={activePathRef}
-            activeCorePathRef={activeCorePathRef}
-          />
-          <OutlineLayer outlines={outlines} />
-
-          {/* Subtle Paper Grain Overlay */}
-          <rect
-            x="0"
-            y="0"
             width={vbWidth}
             height={vbHeight}
-            fill="#8B7E6A"
-            filter="url(#paper-grain)"
-            style={{ pointerEvents: 'none' }}
+            regions={regions}
+            strokes={strokes}
+            activeStrokeRef={activeStrokeRef}
+            canvasRef={canvasRef}
           />
+          <OutlineLayer outlines={outlines} />
         </svg>
       </div>
     </div>

@@ -1,133 +1,121 @@
-import React, { useMemo } from 'react';
-import type { BrushStroke, StrokePoint } from '../types';
+import React, { useEffect, useRef } from 'react';
+import { buildRegionClipPath } from '../clipUtils';
+import type { BrushStroke, StrokePoint, SvgRegion } from '../types';
 
 interface BrushLayerProps {
+  width: number;
+  height: number;
+  regions: SvgRegion[];
   strokes: BrushStroke[];
-  activeStroke: BrushStroke | null;
-  activePathRef?: React.RefObject<SVGPathElement | null>;
-  activeCorePathRef?: React.RefObject<SVGPathElement | null>;
+  activeStrokeRef: React.MutableRefObject<BrushStroke | null>;
+  canvasRef: React.RefObject<HTMLCanvasElement | null>;
 }
 
-export function buildSmoothSvgPath(points: StrokePoint[]): string {
-  if (points.length === 0) return '';
+export function drawSmoothCanvasStroke(
+  ctx: CanvasRenderingContext2D,
+  points: StrokePoint[],
+  color: string,
+  baseWidth: number,
+  isEraser: boolean
+) {
+  if (points.length === 0) return;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.globalCompositeOperation = isEraser ? 'destination-out' : 'source-over';
+  ctx.strokeStyle = isEraser ? 'rgba(0,0,0,1)' : color;
+  ctx.fillStyle = isEraser ? 'rgba(0,0,0,1)' : color;
+
   if (points.length === 1) {
-    const p = points[0];
-    return `M ${p.x.toFixed(1)} ${p.y.toFixed(1)} L ${(p.x + 0.2).toFixed(1)} ${(p.y + 0.2).toFixed(1)}`;
-  }
-  if (points.length === 2) {
-    return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)} L ${points[1].x.toFixed(1)} ${points[1].y.toFixed(1)}`;
+    ctx.beginPath();
+    ctx.arc(points[0].x, points[0].y, baseWidth / 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
   }
 
-  let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  ctx.lineWidth = baseWidth;
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+
   for (let i = 1; i < points.length - 1; i++) {
-    const midX = ((points[i].x + points[i + 1].x) / 2).toFixed(1);
-    const midY = ((points[i].y + points[i + 1].y) / 2).toFixed(1);
-    d += ` Q ${points[i].x.toFixed(1)} ${points[i].y.toFixed(1)}, ${midX} ${midY}`;
+    const midX = (points[i].x + points[i + 1].x) / 2;
+    const midY = (points[i].y + points[i + 1].y) / 2;
+    ctx.quadraticCurveTo(points[i].x, points[i].y, midX, midY);
   }
+
   const last = points[points.length - 1];
-  d += ` L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`;
-  return d;
+  ctx.lineTo(last.x, last.y);
+  ctx.stroke();
+  ctx.restore();
 }
 
-function getClipUrl(regionId: string | null): string {
-  return regionId ? `url(#clip-region-${regionId})` : 'url(#clip-all-regions)';
+export function renderAllStrokesToCanvas(
+  canvas: HTMLCanvasElement,
+  width: number,
+  height: number,
+  regions: SvgRegion[],
+  strokes: BrushStroke[],
+  activeStroke: BrushStroke | null
+) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const targetW = Math.round(width * dpr);
+  const targetH = Math.round(height * dpr);
+
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, width, height);
+
+  const allStrokes = activeStroke ? [...strokes, activeStroke] : strokes;
+
+  for (const stroke of allStrokes) {
+    if (!stroke.points.length) continue;
+    ctx.save();
+    const clip = buildRegionClipPath(regions, stroke.regionId);
+    ctx.clip(clip.path, clip.fillRule);
+    drawSmoothCanvasStroke(ctx, stroke.points, stroke.color, stroke.baseWidth, stroke.isEraser);
+    ctx.restore();
+  }
+
+  ctx.restore();
 }
-
-const StaticStrokes = React.memo<{ strokes: BrushStroke[] }>(({ strokes }) => (
-  <>
-    {strokes.map((stroke) => {
-      const d = buildSmoothSvgPath(stroke.points);
-      if (!d) return null;
-
-      if (stroke.isEraser) {
-        return (
-          <g key={stroke.id} clipPath={getClipUrl(stroke.regionId)}>
-            <path
-              d={d}
-              fill="none"
-              stroke="#FFFFFF"
-              strokeWidth={stroke.baseWidth}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </g>
-        );
-      }
-
-      return (
-        <g
-          key={stroke.id}
-          clipPath={getClipUrl(stroke.regionId)}
-          style={{ mixBlendMode: 'multiply' }}
-        >
-          {/* Outer textured crayon/wax edge */}
-          <path
-            d={d}
-            fill="none"
-            stroke={stroke.color}
-            strokeWidth={stroke.baseWidth}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            opacity={0.78}
-            filter="url(#crayon-texture)"
-          />
-          {/* Inner soft pigment core */}
-          <path
-            d={d}
-            fill="none"
-            stroke={stroke.color}
-            strokeWidth={Math.max(2, stroke.baseWidth * 0.62)}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            opacity={0.42}
-          />
-        </g>
-      );
-    })}
-  </>
-));
 
 export const BrushLayer: React.FC<BrushLayerProps> = ({
+  width,
+  height,
+  regions,
   strokes,
-  activeStroke,
-  activePathRef,
-  activeCorePathRef,
+  activeStrokeRef,
+  canvasRef,
 }) => {
-  const activeD = useMemo(
-    () => (activeStroke ? buildSmoothSvgPath(activeStroke.points) : ''),
-    [activeStroke]
-  );
+  const internalRef = useRef<HTMLCanvasElement | null>(null);
+  const ref = canvasRef || internalRef;
 
-  const isEraser = activeStroke?.isEraser ?? false;
-  const strokeColor = activeStroke ? (isEraser ? '#FFFFFF' : activeStroke.color) : 'transparent';
-  const strokeWidth = activeStroke?.baseWidth ?? 12;
+  useEffect(() => {
+    if (!ref.current) return;
+    renderAllStrokesToCanvas(ref.current, width, height, regions, strokes, activeStrokeRef.current);
+  }, [width, height, regions, strokes, activeStrokeRef, ref]);
 
   return (
-    <g id="layer-brush" style={{ pointerEvents: 'none' }}>
-      <StaticStrokes strokes={strokes} />
-      <g style={{ mixBlendMode: isEraser ? 'normal' : 'multiply' }}>
-        <path
-          ref={activePathRef}
-          d={activeD}
-          fill="none"
-          stroke={strokeColor}
-          strokeWidth={strokeWidth}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity={isEraser ? 1 : 0.78}
-          filter={isEraser ? undefined : 'url(#crayon-texture)'}
-        />
-        <path
-          ref={activeCorePathRef}
-          d={activeD}
-          fill="none"
-          stroke={strokeColor}
-          strokeWidth={Math.max(2, strokeWidth * 0.62)}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity={isEraser ? 0 : 0.42}
-        />
-      </g>
-    </g>
+    <foreignObject x={0} y={0} width={width} height={height} style={{ pointerEvents: 'none' }}>
+      <canvas
+        ref={ref}
+        style={{
+          width: '100%',
+          height: '100%',
+          display: 'block',
+          pointerEvents: 'none',
+        }}
+      />
+    </foreignObject>
   );
 };
