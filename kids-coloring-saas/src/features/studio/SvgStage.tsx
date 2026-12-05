@@ -87,27 +87,30 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     setTransform(finalState);
   }, []);
 
-  // Exact SVG viewBox coordinate mapping accounting for xMidYMid meet letterboxing & CSS scale
+  // Browser-native CTM inverse matrix mapping (exact on Desktop Mouse, Windows DPI scaling, & iOS Pinch-Zoom)
   const toSvgPoint = useCallback(
     (clientX: number, clientY: number, pressure = 0.5): StrokePoint | null => {
       const svg = svgRef.current;
       if (!svg) return null;
+      const ctm = svg.getScreenCTM();
+      if (ctm) {
+        const pt = svg.createSVGPoint();
+        pt.x = clientX;
+        pt.y = clientY;
+        const transformed = pt.matrixTransform(ctm.inverse());
+        return { x: transformed.x, y: transformed.y, pressure };
+      }
+
       const rect = svg.getBoundingClientRect();
       if (!rect.width || !rect.height) return null;
-
-      const scaleX = rect.width / vbWidth;
-      const scaleY = rect.height / vbHeight;
-      const uniformScale = Math.min(scaleX, scaleY);
-
-      const renderedWidth = vbWidth * uniformScale;
-      const renderedHeight = vbHeight * uniformScale;
-      const offsetX = (rect.width - renderedWidth) / 2;
-      const offsetY = (rect.height - renderedHeight) / 2;
-
-      const x = (clientX - rect.left - offsetX) / uniformScale;
-      const y = (clientY - rect.top - offsetY) / uniformScale;
-
-      return { x, y, pressure };
+      const uniformScale = Math.min(rect.width / vbWidth, rect.height / vbHeight);
+      const offsetX = (rect.width - vbWidth * uniformScale) / 2;
+      const offsetY = (rect.height - vbHeight * uniformScale) / 2;
+      return {
+        x: (clientX - rect.left - offsetX) / uniformScale,
+        y: (clientY - rect.top - offsetY) / uniformScale,
+        pressure,
+      };
     },
     [vbWidth, vbHeight]
   );
