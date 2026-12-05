@@ -15,6 +15,15 @@ interface SvgStageProps {
   onCommitStroke: (stroke: BrushStroke) => void;
 }
 
+interface TransformState {
+  scale: number;
+  x: number;
+  y: number;
+}
+
+const MIN_SCALE = 1;
+const MAX_SCALE = 4.5;
+
 function buildClipPathD(regions: SvgRegion[], region: SvgRegion): string {
   let d = region.d;
   if (region.subtractIds?.length) {
@@ -38,10 +47,12 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   onFillRegion,
   onCommitStroke,
 }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const activePathRef = useRef<SVGPathElement | null>(null);
   const activeGroupRef = useRef<SVGGElement | null>(null);
 
+  // Drawing refs
   const isDrawingRef = useRef(false);
   const livePointsRef = useRef<StrokePoint[]>([]);
   const activeMetaRef = useRef<{
@@ -53,6 +64,45 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   } | null>(null);
   const rafIdRef = useRef<number | null>(null);
   const [activeStrokePreview, setActiveStrokePreview] = useState<BrushStroke | null>(null);
+
+  // Multi-touch Pinch-to-Zoom & Pan refs
+  const activePointersRef = useRef>(new Map());
+  const pinchStartRef = useRef<{
+    distance: number;
+    midX: number;
+    midY: number;
+    scale: number;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  const [transform, setTransform] = useState<TransformState>({ scale: 1, x: 0, y: 0 });
+  const transformRef = useRef<TransformState>({ scale: 1, x: 0, y: 0 });
+
+  const updateTransform = useCallback((next: TransformState) => {
+    const clampedScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, next.scale));
+    let nextX = next.x;
+    let nextY = next.y;
+
+    if (clampedScale <= 1.01) {
+      nextX = 0;
+      nextY = 0;
+    } else if (containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect();
+      const maxOffsetX = (rect.width * (clampedScale - 1)) / 2;
+      const maxOffsetY = (rect.height * (clampedScale - 1)) / 2;
+      nextX = Math.min(maxOffsetX, Math.max(-maxOffsetX, nextX));
+      nextY = Math.min(maxOffsetY, Math.max(-maxOffsetY, nextY));
+    }
+
+    const finalState = {
+      scale: clampedScale <= 1.01 ? 1 : clampedScale,
+      x: nextX,
+      y: nextY,
+    };
+    transformRef.current = finalState;
+    setTransform(finalState);
+  }, []);
 
   const regions = page?.regions ?? [];
   const outlines = page?.outlines ?? [];
@@ -82,6 +132,20 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     pathEl.setAttribute('stroke-width', String(meta.baseWidth));
   }, []);
 
+  const cancelActiveStroke = useCallback(() => {
+    isDrawingRef.current = false;
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+    if (activePathRef.current) {
+      activePathRef.current.setAttribute('d', '');
+    }
+    activeMetaRef.current = null;
+    livePointsRef.current = [];
+    setActiveStrokePreview(null);
+  }, []);
+
   const findRegionIdAtPoint = (clientX: number, clientY: number, fallbackTarget: EventTarget | null): string | null => {
     const targetEl = fallbackTarget as Element | null;
     const directAttr = targetEl?.closest('[data-region]')?.getAttribute('data-region');
@@ -99,6 +163,33 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
 
+    activePointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture errors on older iOS Safari versions
+    }
+
+    // Two fingers touched -> switch immediately to Pinch-to-Zoom & Pan
+    if (activePointersRef.current.size >= 2) {
+      cancelActiveStroke();
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].clientX - pts[0].clientX, pts[1].clientY - pts[0].clientY) || 1;
+      const midX = (pts[0].clientX + pts[1].clientX) / 2;
+      const midY = (pts[0].clientY + pts[1].clientY) / 2;
+      pinchStartRef.current = {
+        distance: dist,
+        midX,
+        midY,
+        scale: transformRef.current.scale,
+        x: transformRef.current.x,
+        y: transformRef.current.y,
+      };
+      return;
+    }
+
+    // Single finger / mouse action
     const regionId = findRegionIdAtPoint(e.clientX, e.clientY, e.target);
 
     if (activeTool === 'fill') {
@@ -110,12 +201,6 @@ export const SvgStage: React.FC<SvgStageProps> = ({
 
     const pt = toSvgPoint(e.clientX, e.clientY, e.pressure || 0.5);
     if (!pt) return;
-
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore capture errors on older iOS Safari versions
-    }
 
     const isEraser = activeTool === 'eraser';
     const meta = {
@@ -144,6 +229,32 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+    }
+
+    // Handle 2-finger pinch-to-zoom & pan
+    if (activePointersRef.current.size >= 2 && pinchStartRef.current) {
+      e.preventDefault();
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].clientX - pts[0].clientX, pts[1].clientY - pts[0].clientY) || 1;
+      const midX = (pts[0].clientX + pts[1].clientX) / 2;
+      const midY = (pts[0].clientY + pts[1].clientY) / 2;
+
+      const start = pinchStartRef.current;
+      const ratio = dist / start.distance;
+      const nextScale = start.scale * ratio;
+      const dx = midX - start.midX;
+      const dy = midY - start.midY;
+
+      updateTransform({
+        scale: nextScale,
+        x: start.x + dx,
+        y: start.y + dy,
+      });
+      return;
+    }
+
     if (!isDrawingRef.current) return;
     e.preventDefault();
 
@@ -157,7 +268,7 @@ export const SvgStage: React.FC<SvgStageProps> = ({
       const pt = toSvgPoint(ev.clientX, ev.clientY, ev.pressure || 0.5);
       if (!pt) continue;
       const prev = livePointsRef.current[livePointsRef.current.length - 1];
-      if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 1.2) {
+      if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 1.0) {
         livePointsRef.current.push(pt);
       }
     }
@@ -167,7 +278,14 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     }
   };
 
-  const finishStroke = () => {
+  const finishStroke = (e?: React.PointerEvent<SVGSVGElement>) => {
+    if (e) {
+      activePointersRef.current.delete(e.pointerId);
+    }
+    if (activePointersRef.current.size < 2) {
+      pinchStartRef.current = null;
+    }
+
     if (!isDrawingRef.current) return;
     isDrawingRef.current = false;
 
@@ -194,48 +312,111 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     }
   };
 
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) > 0) {
+      const factor = e.deltaY < 0 ? 1.15 : 0.87;
+      updateTransform({
+        scale: transformRef.current.scale * factor,
+        x: transformRef.current.x,
+        y: transformRef.current.y,
+      });
+    }
+  };
+
+  const zoomBy = (factor: number) => {
+    updateTransform({
+      scale: transformRef.current.scale * factor,
+      x: transformRef.current.x,
+      y: transformRef.current.y,
+    });
+  };
+
+  const resetZoom = () => {
+    updateTransform({ scale: 1, x: 0, y: 0 });
+  };
+
   const allRegionsD = regions.map((r) => r.d).join(' ');
 
   return (
     <div
+      ref={containerRef}
+      onWheel={handleWheel}
       className="relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-100 p-2 sm:p-4 select-none"
       style={{ touchAction: 'none', WebkitUserSelect: 'none' }}
     >
-      <svg
-        ref={svgRef}
-        viewBox={viewBoxStr}
-        className="h-full w-full max-h-[78vh] rounded-3xl bg-white shadow-lg touch-none select-none"
-        style={{ touchAction: 'none' }}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={finishStroke}
-        onPointerCancel={finishStroke}
-      >
-        <defs>
-          <clipPath id="clip-all-regions" clipRule="nonzero">
-            <path d={allRegionsD} />
-          </clipPath>
-          {regions.map((region) => (
-            <clipPath
-              key={region.id}
-              id={`clip-region-${region.id}`}
-              clipRule={region.subtractIds?.length ? 'evenodd' : 'nonzero'}
-            >
-              <path d={buildClipPathD(regions, region)} />
-            </clipPath>
-          ))}
-        </defs>
+      {/* Floating Zoom Controls (Mobile + Desktop) */}
+      <div className="absolute top-3 right-3 z-20 flex items-center gap-1 rounded-full bg-white/95 px-2 py-1 shadow-md border border-slate-200 backdrop-blur">
+        <button
+          type="button"
+          onClick={() => zoomBy(0.8)}
+          disabled={transform.scale <= MIN_SCALE}
+          aria-label="Zoom out"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 active:bg-slate-200 disabled:opacity-35 font-bold text-lg"
+        >
+          −
+        </button>
+        <button
+          type="button"
+          onClick={resetZoom}
+          aria-label="Reset zoom"
+          className="min-w-[3.2rem] px-1.5 text-center text-xs font-semibold text-slate-700 hover:text-indigo-600"
+        >
+          {Math.round(transform.scale * 100)}%
+        </button>
+        <button
+          type="button"
+          onClick={() => zoomBy(1.25)}
+          disabled={transform.scale >= MAX_SCALE}
+          aria-label="Zoom in"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 active:bg-slate-200 disabled:opacity-35 font-bold text-lg"
+        >
+          +
+        </button>
+      </div>
 
-        <rect x="0" y="0" width={vbWidth} height={vbHeight} fill="#FFFFFF" />
-        <FillLayer regions={regions} fills={fills} />
-        <BrushLayer
-          strokes={strokes}
-          activeStroke={activeStrokePreview}
-          activePathRef={activePathRef}
-          activeGroupRef={activeGroupRef}
-        />
-        <OutlineLayer outlines={outlines} />
-      </svg>
+      <div
+        className="flex h-full w-full items-center justify-center will-change-transform"
+        style={{
+          transform: `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`,
+          transformOrigin: 'center center',
+        }}
+      >
+        <svg
+          ref={svgRef}
+          viewBox={viewBoxStr}
+          className="h-full w-full max-h-[78vh] rounded-3xl bg-white shadow-lg touch-none select-none"
+          style={{ touchAction: 'none' }}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={finishStroke}
+          onPointerCancel={finishStroke}
+        >
+          <defs>
+            <clipPath id="clip-all-regions" clipRule="nonzero">
+              <path d={allRegionsD} />
+            </clipPath>
+            {regions.map((region) => (
+              <clipPath
+                key={region.id}
+                id={`clip-region-${region.id}`}
+                clipRule={region.subtractIds?.length ? 'evenodd' : 'nonzero'}
+              >
+                <path d={buildClipPathD(regions, region)} />
+              </clipPath>
+            ))}
+          </defs>
+
+          <rect x="0" y="0" width={vbWidth} height={vbHeight} fill="#FFFFFF" />
+          <FillLayer regions={regions} fills={fills} />
+          <BrushLayer
+            strokes={strokes}
+            activeStroke={activeStrokePreview}
+            activePathRef={activePathRef}
+            activeGroupRef={activeGroupRef}
+          />
+          <OutlineLayer outlines={outlines} />
+        </svg>
+      </div>
     </div>
   );
 };
