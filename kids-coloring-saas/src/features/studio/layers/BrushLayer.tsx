@@ -1,13 +1,14 @@
 import React, { useMemo } from 'react';
-import type { BrushStroke, Point } from '../types';
+import type { BrushStroke, StrokePoint } from '../types';
 
 interface BrushLayerProps {
   strokes: BrushStroke[];
   activeStroke: BrushStroke | null;
   activePathRef?: React.RefObject<SVGPathElement | null>;
+  activeGroupRef?: React.RefObject<SVGGElement | null>;
 }
 
-export function buildSmoothSvgPath(points: Point[]): string {
+export function buildSmoothSvgPath(points: StrokePoint[]): string {
   if (points.length === 0) return '';
   if (points.length === 1) {
     const p = points[0];
@@ -28,22 +29,26 @@ export function buildSmoothSvgPath(points: Point[]): string {
   return d;
 }
 
+function getClipUrl(regionId: string | null): string {
+  return regionId ? `url(#clip-region-${regionId})` : 'url(#clip-all-regions)';
+}
+
 const StaticStrokes = React.memo<{ strokes: BrushStroke[] }>(({ strokes }) => (
   <>
     {strokes.map((stroke) => {
       const d = buildSmoothSvgPath(stroke.points);
       if (!d) return null;
       return (
-        <path
-          key={stroke.id}
-          d={d}
-          fill="none"
-          stroke={stroke.color}
-          strokeWidth={stroke.size}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity={stroke.opacity ?? 1}
-        />
+        <g key={stroke.id} clipPath={getClipUrl(stroke.regionId)}>
+          <path
+            d={d}
+            fill="none"
+            stroke={stroke.isEraser ? '#FFFFFF' : stroke.color}
+            strokeWidth={stroke.baseWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
       );
     })}
   </>
@@ -53,6 +58,7 @@ export const BrushLayer: React.FC<BrushLayerProps> = ({
   strokes,
   activeStroke,
   activePathRef,
+  activeGroupRef,
 }) => {
   const activeD = useMemo(
     () => (activeStroke ? buildSmoothSvgPath(activeStroke.points) : ''),
@@ -60,18 +66,22 @@ export const BrushLayer: React.FC<BrushLayerProps> = ({
   );
 
   return (
-    <g className="brush-layer" style={{ pointerEvents: 'none' }}>
+    <g id="layer-brush" style={{ pointerEvents: 'none' }}>
       <StaticStrokes strokes={strokes} />
-      <path
-        ref={activePathRef}
-        d={activeD}
-        fill="none"
-        stroke={activeStroke?.color ?? 'transparent'}
-        strokeWidth={activeStroke?.size ?? 12}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        opacity={activeStroke?.opacity ?? 1}
-      />
+      <g
+        ref={activeGroupRef}
+        clipPath={activeStroke ? getClipUrl(activeStroke.regionId) : undefined}
+      >
+        <path
+          ref={activePathRef}
+          d={activeD}
+          fill="none"
+          stroke={activeStroke ? (activeStroke.isEraser ? '#FFFFFF' : activeStroke.color) : 'transparent'}
+          strokeWidth={activeStroke?.baseWidth ?? 12}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </g>
     </g>
   );
 };
