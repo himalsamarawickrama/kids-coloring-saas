@@ -1,58 +1,56 @@
 import React, { useCallback, useRef, useState } from 'react';
-import type { BrushStroke, Point, ToolType } from './types';
+import type { BrushStroke, ColoringPageData, Point, ToolType } from './types';
 import { BrushLayer, buildSmoothSvgPath } from './layers/BrushLayer';
 import { FillLayer } from './layers/FillLayer';
 import { OutlineLayer } from './layers/OutlineLayer';
 
 interface SvgStageProps {
-  svgContent: string;
-  viewBox?: string;
-  tool: ToolType;
-  color: string;
-  brushSize: number;
+  page: ColoringPageData;
   fills: Record<string, string>;
   strokes: BrushStroke[];
-  onFillRegion: (regionId: string, color: string) => void;
-  onAddStroke: (stroke: BrushStroke) => void;
-  svgRef?: React.RefObject<SVGSVGElement | null>;
+  activeTool: ToolType;
+  activeColor: string;
+  brushSize: number;
+  onFillRegion: (regionId: string) => void;
+  onCommitStroke: (stroke: BrushStroke) => void;
 }
 
 export const SvgStage: React.FC<SvgStageProps> = ({
-  svgContent,
-  viewBox = '0 0 800 600',
-  tool,
-  color,
-  brushSize,
+  page,
   fills,
   strokes,
+  activeTool,
+  activeColor,
+  brushSize,
   onFillRegion,
-  onAddStroke,
-  svgRef: externalRef,
+  onCommitStroke,
 }) => {
-  const internalRef = useRef<SVGSVGElement | null>(null);
-  const svgRef = externalRef || internalRef;
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const activePathRef = useRef<SVGPathElement | null>(null);
 
   const isDrawingRef = useRef(false);
   const livePointsRef = useRef<Point[]>([]);
-  const activeMetaRef = useRef<{ id: string; color: string; size: number; opacity: number } | null>(null);
+  const activeMetaRef = useRef<{
+    id: string;
+    regionId: string;
+    color: string;
+    size: number;
+    opacity: number;
+  } | null>(null);
   const rafIdRef = useRef<number | null>(null);
   const [activeStrokePreview, setActiveStrokePreview] = useState<BrushStroke | null>(null);
 
-  const toSvgPoint = useCallback(
-    (clientX: number, clientY: number): Point | null => {
-      const svg = svgRef.current;
-      if (!svg) return null;
-      const ctm = svg.getScreenCTM();
-      if (!ctm) return null;
-      const pt = svg.createSVGPoint();
-      pt.x = clientX;
-      pt.y = clientY;
-      const transformed = pt.matrixTransform(ctm.inverse());
-      return { x: transformed.x, y: transformed.y };
-    },
-    [svgRef]
-  );
+  const toSvgPoint = useCallback((clientX: number, clientY: number): Point | null => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return null;
+    const pt = svg.createSVGPoint();
+    pt.x = clientX;
+    pt.y = clientY;
+    const transformed = pt.matrixTransform(ctm.inverse());
+    return { x: transformed.x, y: transformed.y };
+  }, []);
 
   const flushPathToDom = useCallback(() => {
     rafIdRef.current = null;
@@ -65,19 +63,28 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     pathEl.setAttribute('opacity', String(meta.opacity));
   }, []);
 
+  const findRegionIdAtPoint = (clientX: number, clientY: number, fallbackTarget: EventTarget | null): string => {
+    const targetEl = fallbackTarget as Element | null;
+    const directAttr = targetEl?.closest('[data-region]')?.getAttribute('data-region');
+    if (directAttr) return directAttr;
+
+    const elements = document.elementsFromPoint(clientX, clientY);
+    for (const el of elements) {
+      const regionAttr = el.getAttribute('data-region');
+      if (regionAttr) return regionAttr;
+    }
+    return page?.regions?.[0]?.id || 'canvas';
+  };
+
   const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
 
-    if (tool === 'fill') {
-      const target = e.target as Element | null;
-      const regionEl = target?.closest('[data-region-id]') || target;
-      const regionId =
-        regionEl?.getAttribute('data-region-id') ||
-        regionEl?.id ||
-        null;
-      if (regionId) {
-        onFillRegion(regionId, color);
+    const regionId = findRegionIdAtPoint(e.clientX, e.clientY, e.target);
+
+    if (activeTool === 'fill') {
+      if (regionId && regionId !== 'canvas') {
+        onFillRegion(regionId);
       }
       return;
     }
@@ -88,13 +95,14 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore capture errors on older Safari versions
+      // Ignore capture errors on older iOS Safari versions
     }
 
-    const strokeColor = tool === 'eraser' ? '#FFFFFF' : color;
-    const strokeOpacity = tool === 'marker' ? 0.45 : 1;
+    const strokeColor = activeTool === 'eraser' ? '#FFFFFF' : activeColor;
+    const strokeOpacity = activeTool === 'marker' ? 0.5 : 1;
     const meta = {
       id: `stroke-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      regionId,
       color: strokeColor,
       size: brushSize,
       opacity: strokeOpacity,
@@ -114,7 +122,6 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     if (!isDrawingRef.current) return;
     e.preventDefault();
 
-    // Use coalesced events on iOS/iPadOS/modern browsers for ultra-smooth curves
     const nativeEvt = e.nativeEvent as PointerEvent;
     const events =
       typeof nativeEvt.getCoalescedEvents === 'function'
@@ -155,22 +162,26 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     setActiveStrokePreview(null);
 
     if (meta && points.length > 0) {
-      onAddStroke({
+      onCommitStroke({
         ...meta,
         points,
       });
     }
   };
 
+  const regions = page?.regions ?? [];
+  const outlines = page?.outlines ?? [];
+  const viewBox = page?.viewBox || '0 0 800 600';
+
   return (
     <div
-      className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-3xl bg-white shadow-inner select-none"
+      className="relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-100 p-2 sm:p-4 select-none"
       style={{ touchAction: 'none', WebkitUserSelect: 'none' }}
     >
       <svg
         ref={svgRef}
         viewBox={viewBox}
-        className="h-full w-full max-h-[75vh] touch-none select-none"
+        className="h-full w-full max-h-[78vh] rounded-3xl bg-white shadow-lg touch-none select-none"
         style={{ touchAction: 'none' }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -178,13 +189,13 @@ export const SvgStage: React.FC<SvgStageProps> = ({
         onPointerCancel={finishStroke}
       >
         <rect x="0" y="0" width="100%" height="100%" fill="#FFFFFF" />
-        <FillLayer svgContent={svgContent} fills={fills} />
+        <FillLayer regions={regions} fills={fills} />
         <BrushLayer
           strokes={strokes}
           activeStroke={activeStrokePreview}
           activePathRef={activePathRef}
         />
-        <OutlineLayer svgContent={svgContent} />
+        <OutlineLayer outlines={outlines} />
       </svg>
     </div>
   );
