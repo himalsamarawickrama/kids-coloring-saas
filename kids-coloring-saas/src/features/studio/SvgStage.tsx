@@ -87,14 +87,26 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     setTransform(finalState);
   }, []);
 
+  // Exact SVG viewBox coordinate mapping accounting for xMidYMid meet letterboxing & CSS scale
   const toSvgPoint = useCallback(
     (clientX: number, clientY: number, pressure = 0.5): StrokePoint | null => {
       const svg = svgRef.current;
       if (!svg) return null;
       const rect = svg.getBoundingClientRect();
       if (!rect.width || !rect.height) return null;
-      const x = ((clientX - rect.left) / rect.width) * vbWidth;
-      const y = ((clientY - rect.top) / rect.height) * vbHeight;
+
+      const scaleX = rect.width / vbWidth;
+      const scaleY = rect.height / vbHeight;
+      const uniformScale = Math.min(scaleX, scaleY);
+
+      const renderedWidth = vbWidth * uniformScale;
+      const renderedHeight = vbHeight * uniformScale;
+      const offsetX = (rect.width - renderedWidth) / 2;
+      const offsetY = (rect.height - renderedHeight) / 2;
+
+      const x = (clientX - rect.left - offsetX) / uniformScale;
+      const y = (clientY - rect.top - offsetY) / uniformScale;
+
       return { x, y, pressure };
     },
     [vbWidth, vbHeight]
@@ -159,11 +171,19 @@ export const SvgStage: React.FC<SvgStageProps> = ({
         points: [pt],
       };
 
-      if (rafIdRef.current === null) {
-        rafIdRef.current = requestAnimationFrame(flushCanvas);
+      // Render first dot immediately without waiting for next frame
+      if (canvasRef.current) {
+        renderAllStrokesToCanvas(
+          canvasRef.current,
+          vbWidth,
+          vbHeight,
+          regions,
+          strokes,
+          activeStrokeRef.current
+        );
       }
     },
-    [activeColor, activeTool, brushSize, flushCanvas, onFillRegion, toSvgPoint]
+    [activeColor, activeTool, brushSize, onFillRegion, regions, strokes, toSvgPoint, vbHeight, vbWidth]
   );
 
   const appendPointAt = useCallback(
@@ -174,7 +194,7 @@ export const SvgStage: React.FC<SvgStageProps> = ({
 
       const pts = activeStrokeRef.current.points;
       const prev = pts[pts.length - 1];
-      if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 1.0) {
+      if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 0.8) {
         pts.push(pt);
         if (rafIdRef.current === null) {
           rafIdRef.current = requestAnimationFrame(flushCanvas);
@@ -376,6 +396,7 @@ export const SvgStage: React.FC<SvgStageProps> = ({
         <svg
           ref={svgRef}
           viewBox={viewBoxStr}
+          preserveAspectRatio="xMidYMid meet"
           className="h-full w-full max-h-[78vh] rounded-3xl bg-white shadow-lg touch-none select-none"
           style={{ touchAction: 'none' }}
         >

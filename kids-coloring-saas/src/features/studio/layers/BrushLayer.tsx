@@ -21,11 +21,12 @@ export function drawSmoothCanvasStroke(
   if (points.length === 0) return;
 
   ctx.save();
+  ctx.globalAlpha = 1.0;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.globalCompositeOperation = isEraser ? 'destination-out' : 'source-over';
-  ctx.strokeStyle = isEraser ? 'rgba(0,0,0,1)' : color;
-  ctx.fillStyle = isEraser ? 'rgba(0,0,0,1)' : color;
+  ctx.strokeStyle = isEraser ? '#000000' : color;
+  ctx.fillStyle = isEraser ? '#000000' : color;
 
   if (points.length === 1) {
     ctx.beginPath();
@@ -68,7 +69,7 @@ export function renderAllStrokesToCanvas(
     canvas.height = targetH;
   }
 
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: true });
   if (!ctx) return;
 
   ctx.save();
@@ -113,6 +114,7 @@ export const BrushLayer: React.FC<BrushLayerProps> = ({
           width: '100%',
           height: '100%',
           display: 'block',
+          opacity: 1,
           pointerEvents: 'none',
         }}
       />
