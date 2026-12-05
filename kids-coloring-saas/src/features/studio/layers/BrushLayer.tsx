@@ -5,7 +5,6 @@ interface BrushLayerProps {
   strokes: BrushStroke[];
   activeStroke: BrushStroke | null;
   activePathRef?: React.RefObject<SVGPathElement | null>;
-  activeGroupRef?: React.RefObject<SVGGElement | null>;
 }
 
 export function buildSmoothSvgPath(points: StrokePoint[]): string {
@@ -58,7 +57,6 @@ export const BrushLayer: React.FC<BrushLayerProps> = ({
   strokes,
   activeStroke,
   activePathRef,
-  activeGroupRef,
 }) => {
   const activeD = useMemo(
     () => (activeStroke ? buildSmoothSvgPath(activeStroke.points) : ''),
@@ -68,20 +66,15 @@ export const BrushLayer: React.FC<BrushLayerProps> = ({
   return (
     <g id="layer-brush" style={{ pointerEvents: 'none' }}>
       <StaticStrokes strokes={strokes} />
-      <g
-        ref={activeGroupRef}
-        clipPath={activeStroke ? getClipUrl(activeStroke.regionId) : undefined}
-      >
-        <path
-          ref={activePathRef}
-          d={activeD}
-          fill="none"
-          stroke={activeStroke ? (activeStroke.isEraser ? '#FFFFFF' : activeStroke.color) : 'transparent'}
-          strokeWidth={activeStroke?.baseWidth ?? 12}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </g>
+      <path
+        ref={activePathRef}
+        d={activeD}
+        fill="none"
+        stroke={activeStroke ? (activeStroke.isEraser ? '#FFFFFF' : activeStroke.color) : 'transparent'}
+        strokeWidth={activeStroke?.baseWidth ?? 12}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </g>
   );
 };

@@ -50,10 +50,9 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const activePathRef = useRef<SVGPathElement | null>(null);
-  const activeGroupRef = useRef<SVGGElement | null>(null);
 
-  // Drawing refs
   const isDrawingRef = useRef(false);
+  const activeDrawPointerIdRef = useRef<number | null>(null);
   const livePointsRef = useRef<StrokePoint[]>([]);
   const activeMetaRef = useRef<{
     id: string;
@@ -65,8 +64,9 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   const rafIdRef = useRef<number | null>(null);
   const [activeStrokePreview, setActiveStrokePreview] = useState<BrushStroke | null>(null);
 
-  // Multi-touch Pinch-to-Zoom & Pan refs
-  const activePointersRef = useRef>(new Map());
+  // Pinch-to-zoom & pan tracking
+  const pointersRef = useRef>(new Map());
+  const isPinchingRef = useRef(false);
   const pinchStartRef = useRef<{
     distance: number;
     midX: number;
@@ -134,6 +134,7 @@ export const SvgStage: React.FC<SvgStageProps> = ({
 
   const cancelActiveStroke = useCallback(() => {
     isDrawingRef.current = false;
+    activeDrawPointerIdRef.current = null;
     if (rafIdRef.current !== null) {
       cancelAnimationFrame(rafIdRef.current);
       rafIdRef.current = null;
@@ -163,25 +164,22 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
 
-    activePointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
-
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore capture errors on older iOS Safari versions
+    // Clear stale mouse pointers if any
+    if (e.pointerType === 'mouse') {
+      pointersRef.current.clear();
     }
+    pointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
 
-    // Two fingers touched -> switch immediately to Pinch-to-Zoom & Pan
-    if (activePointersRef.current.size >= 2) {
+    // Second finger placed -> switch to pinch zoom / pan
+    if (pointersRef.current.size === 2) {
       cancelActiveStroke();
-      const pts = Array.from(activePointersRef.current.values());
+      isPinchingRef.current = true;
+      const pts = Array.from(pointersRef.current.values());
       const dist = Math.hypot(pts[1].clientX - pts[0].clientX, pts[1].clientY - pts[0].clientY) || 1;
-      const midX = (pts[0].clientX + pts[1].clientX) / 2;
-      const midY = (pts[0].clientY + pts[1].clientY) / 2;
       pinchStartRef.current = {
         distance: dist,
-        midX,
-        midY,
+        midX: (pts[0].clientX + pts[1].clientX) / 2,
+        midY: (pts[0].clientY + pts[1].clientY) / 2,
         scale: transformRef.current.scale,
         x: transformRef.current.x,
         y: transformRef.current.y,
@@ -189,7 +187,8 @@ export const SvgStage: React.FC<SvgStageProps> = ({
       return;
     }
 
-    // Single finger / mouse action
+    if (isPinchingRef.current || pointersRef.current.size > 2) return;
+
     const regionId = findRegionIdAtPoint(e.clientX, e.clientY, e.target);
 
     if (activeTool === 'fill') {
@@ -212,15 +211,9 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     };
 
     isDrawingRef.current = true;
+    activeDrawPointerIdRef.current = e.pointerId;
     livePointsRef.current = [pt];
     activeMetaRef.current = meta;
-
-    if (activeGroupRef.current) {
-      activeGroupRef.current.setAttribute(
-        'clip-path',
-        regionId ? `url(#clip-region-${regionId})` : 'url(#clip-all-regions)'
-      );
-    }
 
     setActiveStrokePreview({
       ...meta,
@@ -229,33 +222,27 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (activePointersRef.current.has(e.pointerId)) {
-      activePointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+    if (pointersRef.current.has(e.pointerId)) {
+      pointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
     }
 
-    // Handle 2-finger pinch-to-zoom & pan
-    if (activePointersRef.current.size >= 2 && pinchStartRef.current) {
+    if (isPinchingRef.current && pointersRef.current.size >= 2 && pinchStartRef.current) {
       e.preventDefault();
-      const pts = Array.from(activePointersRef.current.values());
+      const pts = Array.from(pointersRef.current.values());
       const dist = Math.hypot(pts[1].clientX - pts[0].clientX, pts[1].clientY - pts[0].clientY) || 1;
       const midX = (pts[0].clientX + pts[1].clientX) / 2;
       const midY = (pts[0].clientY + pts[1].clientY) / 2;
 
       const start = pinchStartRef.current;
-      const ratio = dist / start.distance;
-      const nextScale = start.scale * ratio;
-      const dx = midX - start.midX;
-      const dy = midY - start.midY;
-
       updateTransform({
-        scale: nextScale,
-        x: start.x + dx,
-        y: start.y + dy,
+        scale: start.scale * (dist / start.distance),
+        x: start.x + (midX - start.midX),
+        y: start.y + (midY - start.midY),
       });
       return;
     }
 
-    if (!isDrawingRef.current) return;
+    if (!isDrawingRef.current || activeDrawPointerIdRef.current !== e.pointerId) return;
     e.preventDefault();
 
     const nativeEvt = e.nativeEvent as PointerEvent;
@@ -278,16 +265,18 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     }
   };
 
-  const finishStroke = (e?: React.PointerEvent<SVGSVGElement>) => {
-    if (e) {
-      activePointersRef.current.delete(e.pointerId);
-    }
-    if (activePointersRef.current.size < 2) {
+  const handlePointerEnd = (e: React.PointerEvent<SVGSVGElement>) => {
+    pointersRef.current.delete(e.pointerId);
+
+    if (pointersRef.current.size === 0) {
+      isPinchingRef.current = false;
       pinchStartRef.current = null;
     }
 
-    if (!isDrawingRef.current) return;
+    if (!isDrawingRef.current || activeDrawPointerIdRef.current !== e.pointerId) return;
+
     isDrawingRef.current = false;
+    activeDrawPointerIdRef.current = null;
 
     if (rafIdRef.current !== null) {
       cancelAnimationFrame(rafIdRef.current);
@@ -313,14 +302,12 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) > 0) {
-      const factor = e.deltaY < 0 ? 1.15 : 0.87;
-      updateTransform({
-        scale: transformRef.current.scale * factor,
-        x: transformRef.current.x,
-        y: transformRef.current.y,
-      });
-    }
+    const factor = e.deltaY < 0 ? 1.15 : 0.87;
+    updateTransform({
+      scale: transformRef.current.scale * factor,
+      x: transformRef.current.x,
+      y: transformRef.current.y,
+    });
   };
 
   const zoomBy = (factor: number) => {
@@ -332,6 +319,8 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   };
 
   const resetZoom = () => {
+    pointersRef.current.clear();
+    isPinchingRef.current = false;
     updateTransform({ scale: 1, x: 0, y: 0 });
   };
 
@@ -344,7 +333,7 @@ export const SvgStage: React.FC<SvgStageProps> = ({
       className="relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-100 p-2 sm:p-4 select-none"
       style={{ touchAction: 'none', WebkitUserSelect: 'none' }}
     >
-      {/* Floating Zoom Controls (Mobile + Desktop) */}
+      {/* Floating Zoom Controls */}
       <div className="absolute top-3 right-3 z-20 flex items-center gap-1 rounded-full bg-white/95 px-2 py-1 shadow-md border border-slate-200 backdrop-blur">
         <button
           type="button"
@@ -388,8 +377,9 @@ export const SvgStage: React.FC<SvgStageProps> = ({
           style={{ touchAction: 'none' }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
-          onPointerUp={finishStroke}
-          onPointerCancel={finishStroke}
+          onPointerUp={handlePointerEnd}
+          onPointerCancel={handlePointerEnd}
+          onPointerLeave={handlePointerEnd}
         >
           <defs>
             <clipPath id="clip-all-regions" clipRule="nonzero">
@@ -412,7 +402,6 @@ export const SvgStage: React.FC<SvgStageProps> = ({
             strokes={strokes}
             activeStroke={activeStrokePreview}
             activePathRef={activePathRef}
-            activeGroupRef={activeGroupRef}
           />
           <OutlineLayer outlines={outlines} />
         </svg>
