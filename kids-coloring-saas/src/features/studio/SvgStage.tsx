@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { BrushStroke, ColoringPageData, StrokePoint, SvgRegion, ToolType } from './types';
 import { BrushLayer, buildSmoothSvgPath } from './layers/BrushLayer';
 import { FillLayer } from './layers/FillLayer';
@@ -50,9 +50,9 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const activePathRef = useRef<SVGPathElement | null>(null);
+  const activeCorePathRef = useRef<SVGPathElement | null>(null);
 
   const isDrawingRef = useRef(false);
-  const activeDrawPointerIdRef = useRef<number | null>(null);
   const livePointsRef = useRef<StrokePoint[]>([]);
   const activeMetaRef = useRef<{
     id: string;
@@ -64,8 +64,7 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   const rafIdRef = useRef<number | null>(null);
   const [activeStrokePreview, setActiveStrokePreview] = useState<BrushStroke | null>(null);
 
-  // Touch-only Pinch-to-Zoom & Pan tracking
-  const touchPointersRef = useRef>(new Map());
+  // Two-finger pinch-to-zoom & pan state
   const isPinchingRef = useRef(false);
   const pinchStartRef = useRef<{
     distance: number;
@@ -125,33 +124,38 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   const flushPathToDom = useCallback(() => {
     rafIdRef.current = null;
     const pathEl = activePathRef.current;
+    const coreEl = activeCorePathRef.current;
     const meta = activeMetaRef.current;
     if (!pathEl || !meta) return;
-    pathEl.setAttribute('d', buildSmoothSvgPath(livePointsRef.current));
-    pathEl.setAttribute('stroke', meta.isEraser ? '#FFFFFF' : meta.color);
+
+    const d = buildSmoothSvgPath(livePointsRef.current);
+    const strokeColor = meta.isEraser ? '#FFFFFF' : meta.color;
+
+    pathEl.setAttribute('d', d);
+    pathEl.setAttribute('stroke', strokeColor);
     pathEl.setAttribute('stroke-width', String(meta.baseWidth));
+
+    if (coreEl) {
+      coreEl.setAttribute('d', d);
+      coreEl.setAttribute('stroke', strokeColor);
+      coreEl.setAttribute('stroke-width', String(Math.max(2, meta.baseWidth * 0.62)));
+    }
   }, []);
 
   const cancelActiveStroke = useCallback(() => {
     isDrawingRef.current = false;
-    activeDrawPointerIdRef.current = null;
     if (rafIdRef.current !== null) {
       cancelAnimationFrame(rafIdRef.current);
       rafIdRef.current = null;
     }
-    if (activePathRef.current) {
-      activePathRef.current.setAttribute('d', '');
-    }
+    if (activePathRef.current) activePathRef.current.setAttribute('d', '');
+    if (activeCorePathRef.current) activeCorePathRef.current.setAttribute('d', '');
     activeMetaRef.current = null;
     livePointsRef.current = [];
     setActiveStrokePreview(null);
   }, []);
 
-  const findRegionIdAtPoint = (clientX: number, clientY: number, fallbackTarget: EventTarget | null): string | null => {
-    const targetEl = fallbackTarget as Element | null;
-    const directAttr = targetEl?.closest('[data-region]')?.getAttribute('data-region');
-    if (directAttr) return directAttr;
-
+  const findRegionIdAtPoint = (clientX: number, clientY: number): string | null => {
     const elements = document.elementsFromPoint(clientX, clientY);
     for (const el of elements) {
       const regionAttr = el.getAttribute('data-region');
@@ -160,138 +164,60 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     return null;
   };
 
-  const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    e.preventDefault();
+  const beginDrawAt = useCallback(
+    (clientX: number, clientY: number, pressure = 0.5) => {
+      const regionId = findRegionIdAtPoint(clientX, clientY);
 
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore if pointer capture is unsupported
-    }
-
-    // Track multi-touch only for touch pointers
-    if (e.pointerType === 'touch') {
-      touchPointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
-
-      if (touchPointersRef.current.size === 2) {
-        cancelActiveStroke();
-        isPinchingRef.current = true;
-        const pts = Array.from(touchPointersRef.current.values());
-        const dist = Math.hypot(pts[1].clientX - pts[0].clientX, pts[1].clientY - pts[0].clientY) || 1;
-        pinchStartRef.current = {
-          distance: dist,
-          midX: (pts[0].clientX + pts[1].clientX) / 2,
-          midY: (pts[0].clientY + pts[1].clientY) / 2,
-          scale: transformRef.current.scale,
-          x: transformRef.current.x,
-          y: transformRef.current.y,
-        };
+      if (activeTool === 'fill') {
+        if (regionId) {
+          onFillRegion(regionId);
+        }
         return;
       }
 
-      if (isPinchingRef.current || touchPointersRef.current.size > 2) {
-        return;
-      }
-    }
+      const pt = toSvgPoint(clientX, clientY, pressure);
+      if (!pt) return;
 
-    const regionId = findRegionIdAtPoint(e.clientX, e.clientY, e.target);
+      const isEraser = activeTool === 'eraser';
+      const meta = {
+        id: `stroke-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        regionId,
+        color: isEraser ? '#FFFFFF' : activeColor,
+        baseWidth: brushSize,
+        isEraser,
+      };
 
-    if (activeTool === 'fill') {
-      if (regionId) {
-        onFillRegion(regionId);
-      }
-      return;
-    }
+      isDrawingRef.current = true;
+      livePointsRef.current = [pt];
+      activeMetaRef.current = meta;
 
-    const pt = toSvgPoint(e.clientX, e.clientY, e.pressure || 0.5);
-    if (!pt) return;
-
-    const isEraser = activeTool === 'eraser';
-    const meta = {
-      id: `stroke-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      regionId,
-      color: isEraser ? '#FFFFFF' : activeColor,
-      baseWidth: brushSize,
-      isEraser,
-    };
-
-    isDrawingRef.current = true;
-    activeDrawPointerIdRef.current = e.pointerId;
-    livePointsRef.current = [pt];
-    activeMetaRef.current = meta;
-
-    setActiveStrokePreview({
-      ...meta,
-      points: [pt],
-    });
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (e.pointerType === 'touch' && touchPointersRef.current.has(e.pointerId)) {
-      touchPointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
-    }
-
-    if (isPinchingRef.current && touchPointersRef.current.size >= 2 && pinchStartRef.current) {
-      e.preventDefault();
-      const pts = Array.from(touchPointersRef.current.values());
-      const dist = Math.hypot(pts[1].clientX - pts[0].clientX, pts[1].clientY - pts[0].clientY) || 1;
-      const midX = (pts[0].clientX + pts[1].clientX) / 2;
-      const midY = (pts[0].clientY + pts[1].clientY) / 2;
-
-      const start = pinchStartRef.current;
-      updateTransform({
-        scale: start.scale * (dist / start.distance),
-        x: start.x + (midX - start.midX),
-        y: start.y + (midY - start.midY),
+      setActiveStrokePreview({
+        ...meta,
+        points: [pt],
       });
-      return;
-    }
+    },
+    [activeColor, activeTool, brushSize, onFillRegion, toSvgPoint]
+  );
 
-    if (!isDrawingRef.current || activeDrawPointerIdRef.current !== e.pointerId) return;
-    e.preventDefault();
-
-    const nativeEvt = e.nativeEvent as PointerEvent;
-    const events =
-      typeof nativeEvt.getCoalescedEvents === 'function'
-        ? nativeEvt.getCoalescedEvents()
-        : [nativeEvt];
-
-    for (const ev of events) {
-      const pt = toSvgPoint(ev.clientX, ev.clientY, ev.pressure || 0.5);
-      if (!pt) continue;
+  const appendPointAt = useCallback(
+    (clientX: number, clientY: number, pressure = 0.5) => {
+      if (!isDrawingRef.current) return;
+      const pt = toSvgPoint(clientX, clientY, pressure);
+      if (!pt) return;
       const prev = livePointsRef.current[livePointsRef.current.length - 1];
       if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 1.0) {
         livePointsRef.current.push(pt);
+        if (rafIdRef.current === null) {
+          rafIdRef.current = requestAnimationFrame(flushPathToDom);
+        }
       }
-    }
+    },
+    [flushPathToDom, toSvgPoint]
+  );
 
-    if (rafIdRef.current === null) {
-      rafIdRef.current = requestAnimationFrame(flushPathToDom);
-    }
-  };
-
-  const handlePointerEnd = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (e.pointerType === 'touch') {
-      touchPointersRef.current.delete(e.pointerId);
-      if (touchPointersRef.current.size === 0) {
-        isPinchingRef.current = false;
-        pinchStartRef.current = null;
-      }
-    }
-
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      // Ignore release errors
-    }
-
-    if (!isDrawingRef.current || activeDrawPointerIdRef.current !== e.pointerId) return;
-
+  const finishDraw = useCallback(() => {
+    if (!isDrawingRef.current) return;
     isDrawingRef.current = false;
-    activeDrawPointerIdRef.current = null;
 
     if (rafIdRef.current !== null) {
       cancelAnimationFrame(rafIdRef.current);
@@ -301,9 +227,8 @@ export const SvgStage: React.FC<SvgStageProps> = ({
     const meta = activeMetaRef.current;
     const points = [...livePointsRef.current];
 
-    if (activePathRef.current) {
-      activePathRef.current.setAttribute('d', '');
-    }
+    if (activePathRef.current) activePathRef.current.setAttribute('d', '');
+    if (activeCorePathRef.current) activeCorePathRef.current.setAttribute('d', '');
     activeMetaRef.current = null;
     livePointsRef.current = [];
     setActiveStrokePreview(null);
@@ -314,6 +239,102 @@ export const SvgStage: React.FC<SvgStageProps> = ({
         points,
       });
     }
+  }, [onCommitStroke]);
+
+  // Native non-passive touch listeners on the stage container (100% reliable on iPhone Safari)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const handleTouchStart = (e: TouchEvent) => {
+      // Ignore taps on the zoom control buttons
+      if ((e.target as HTMLElement)?.closest('[data-zoom-controls]')) return;
+      e.preventDefault();
+
+      if (e.touches.length >= 2) {
+        cancelActiveStroke();
+        isPinchingRef.current = true;
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
+        pinchStartRef.current = {
+          distance: dist,
+          midX: (t0.clientX + t1.clientX) / 2,
+          midY: (t0.clientY + t1.clientY) / 2,
+          scale: transformRef.current.scale,
+          x: transformRef.current.x,
+          y: transformRef.current.y,
+        };
+        return;
+      }
+
+      if (e.touches.length === 1 && !isPinchingRef.current) {
+        const t = e.touches[0];
+        beginDrawAt(t.clientX, t.clientY, (t as unknown as { force?: number }).force || 0.5);
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if ((e.target as HTMLElement)?.closest('[data-zoom-controls]')) return;
+      e.preventDefault();
+
+      if (e.touches.length >= 2 && pinchStartRef.current) {
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
+        const midX = (t0.clientX + t1.clientX) / 2;
+        const midY = (t0.clientY + t1.clientY) / 2;
+        const start = pinchStartRef.current;
+
+        updateTransform({
+          scale: start.scale * (dist / start.distance),
+          x: start.x + (midX - start.midX),
+          y: start.y + (midY - start.midY),
+        });
+        return;
+      }
+
+      if (e.touches.length === 1 && isDrawingRef.current) {
+        const t = e.touches[0];
+        appendPointAt(t.clientX, t.clientY, (t as unknown as { force?: number }).force || 0.5);
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length === 0) {
+        isPinchingRef.current = false;
+        pinchStartRef.current = null;
+        finishDraw();
+      }
+    };
+
+    el.addEventListener('touchstart', handleTouchStart, { passive: false });
+    el.addEventListener('touchmove', handleTouchMove, { passive: false });
+    el.addEventListener('touchend', handleTouchEnd, { passive: false });
+    el.addEventListener('touchcancel', handleTouchEnd, { passive: false });
+
+    return () => {
+      el.removeEventListener('touchstart', handleTouchStart);
+      el.removeEventListener('touchmove', handleTouchMove);
+      el.removeEventListener('touchend', handleTouchEnd);
+      el.removeEventListener('touchcancel', handleTouchEnd);
+    };
+  }, [appendPointAt, beginDrawAt, cancelActiveStroke, finishDraw, updateTransform]);
+
+  // Desktop Mouse handlers
+  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement)?.closest('[data-zoom-controls]')) return;
+    beginDrawAt(e.clientX, e.clientY, 0.5);
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!isDrawingRef.current) return;
+    appendPointAt(e.clientX, e.clientY, 0.5);
+  };
+
+  const handleMouseUp = () => {
+    finishDraw();
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
@@ -334,8 +355,8 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   };
 
   const resetZoom = () => {
-    touchPointersRef.current.clear();
     isPinchingRef.current = false;
+    pinchStartRef.current = null;
     updateTransform({ scale: 1, x: 0, y: 0 });
   };
 
@@ -344,12 +365,19 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   return (
     <div
       ref={containerRef}
+      onMouseDown={handleMouseDown}
+      onMouseMove={handleMouseMove}
+      onMouseUp={handleMouseUp}
+      onMouseLeave={handleMouseUp}
       onWheel={handleWheel}
-      className="relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-100 p-2 sm:p-4 select-none"
+      className="relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-100 p-2 sm:p-4 select-none cursor-crosshair"
       style={{ touchAction: 'none', WebkitUserSelect: 'none' }}
     >
       {/* Floating Zoom Controls */}
-      <div className="absolute top-3 right-3 z-20 flex items-center gap-1 rounded-full bg-white/95 px-2 py-1 shadow-md border border-slate-200 backdrop-blur">
+      <div
+        data-zoom-controls="true"
+        className="absolute top-3 right-3 z-20 flex items-center gap-1 rounded-full bg-white/95 px-2 py-1 shadow-md border border-slate-200 backdrop-blur"
+      >
         <button
           type="button"
           onClick={() => zoomBy(0.8)}
@@ -388,14 +416,43 @@ export const SvgStage: React.FC<SvgStageProps> = ({
         <svg
           ref={svgRef}
           viewBox={viewBoxStr}
-          className="h-full w-full max-h-[78vh] rounded-3xl bg-white shadow-lg touch-none select-none"
+          className="h-full w-full max-h-[78vh] rounded-3xl bg-[#FDFBF7] shadow-lg touch-none select-none"
           style={{ touchAction: 'none' }}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerEnd}
-          onPointerCancel={handlePointerEnd}
         >
           <defs>
+            {/* Realistic Wax Crayon / Colored Pencil Edge Grain Filter */}
+            <filter id="crayon-texture" x="-5%" y="-5%" width="110%" height="110%">
+              <feTurbulence
+                type="fractalNoise"
+                baseFrequency="0.65"
+                numOctaves="3"
+                seed="4"
+                result="grain"
+              />
+              <feDisplacementMap
+                in="SourceGraphic"
+                in2="grain"
+                scale="3.2"
+                xChannelSelector="R"
+                yChannelSelector="G"
+              />
+            </filter>
+
+            {/* Subtle Cold-Press Drawing Paper Texture */}
+            <filter id="paper-grain" x="0%" y="0%" width="100%" height="100%">
+              <feTurbulence
+                type="fractalNoise"
+                baseFrequency="0.8"
+                numOctaves="2"
+                seed="2"
+                result="paperNoise"
+              />
+              <feColorMatrix
+                type="matrix"
+                values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0.04 0"
+              />
+            </filter>
+
             <clipPath id="clip-all-regions" clipRule="nonzero">
               <path d={allRegionsD} />
             </clipPath>
@@ -410,14 +467,28 @@ export const SvgStage: React.FC<SvgStageProps> = ({
             ))}
           </defs>
 
-          <rect x="0" y="0" width={vbWidth} height={vbHeight} fill="#FFFFFF" />
+          {/* Warm Drawing Paper Base */}
+          <rect x="0" y="0" width={vbWidth} height={vbHeight} fill="#FDFBF7" />
+
           <FillLayer regions={regions} fills={fills} />
           <BrushLayer
             strokes={strokes}
             activeStroke={activeStrokePreview}
             activePathRef={activePathRef}
+            activeCorePathRef={activeCorePathRef}
           />
           <OutlineLayer outlines={outlines} />
+
+          {/* Subtle Paper Grain Overlay */}
+          <rect
+            x="0"
+            y="0"
+            width={vbWidth}
+            height={vbHeight}
+            fill="#8B7E6A"
+            filter="url(#paper-grain)"
+            style={{ pointerEvents: 'none' }}
+          />
         </svg>
       </div>
     </div>
