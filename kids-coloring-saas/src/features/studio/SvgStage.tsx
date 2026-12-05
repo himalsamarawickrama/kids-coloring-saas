@@ -64,8 +64,8 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   const rafIdRef = useRef<number | null>(null);
   const [activeStrokePreview, setActiveStrokePreview] = useState<BrushStroke | null>(null);
 
-  // Pinch-to-zoom & pan tracking
-  const pointersRef = useRef>(new Map());
+  // Touch-only Pinch-to-Zoom & Pan tracking
+  const touchPointersRef = useRef>(new Map());
   const isPinchingRef = useRef(false);
   const pinchStartRef = useRef<{
     distance: number;
@@ -161,33 +161,39 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
 
-    // Clear stale mouse pointers if any
-    if (e.pointerType === 'mouse') {
-      pointersRef.current.clear();
-    }
-    pointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
-
-    // Second finger placed -> switch to pinch zoom / pan
-    if (pointersRef.current.size === 2) {
-      cancelActiveStroke();
-      isPinchingRef.current = true;
-      const pts = Array.from(pointersRef.current.values());
-      const dist = Math.hypot(pts[1].clientX - pts[0].clientX, pts[1].clientY - pts[0].clientY) || 1;
-      pinchStartRef.current = {
-        distance: dist,
-        midX: (pts[0].clientX + pts[1].clientX) / 2,
-        midY: (pts[0].clientY + pts[1].clientY) / 2,
-        scale: transformRef.current.scale,
-        x: transformRef.current.x,
-        y: transformRef.current.y,
-      };
-      return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unsupported
     }
 
-    if (isPinchingRef.current || pointersRef.current.size > 2) return;
+    // Track multi-touch only for touch pointers
+    if (e.pointerType === 'touch') {
+      touchPointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+
+      if (touchPointersRef.current.size === 2) {
+        cancelActiveStroke();
+        isPinchingRef.current = true;
+        const pts = Array.from(touchPointersRef.current.values());
+        const dist = Math.hypot(pts[1].clientX - pts[0].clientX, pts[1].clientY - pts[0].clientY) || 1;
+        pinchStartRef.current = {
+          distance: dist,
+          midX: (pts[0].clientX + pts[1].clientX) / 2,
+          midY: (pts[0].clientY + pts[1].clientY) / 2,
+          scale: transformRef.current.scale,
+          x: transformRef.current.x,
+          y: transformRef.current.y,
+        };
+        return;
+      }
+
+      if (isPinchingRef.current || touchPointersRef.current.size > 2) {
+        return;
+      }
+    }
 
     const regionId = findRegionIdAtPoint(e.clientX, e.clientY, e.target);
 
@@ -222,13 +228,13 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (pointersRef.current.has(e.pointerId)) {
-      pointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+    if (e.pointerType === 'touch' && touchPointersRef.current.has(e.pointerId)) {
+      touchPointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
     }
 
-    if (isPinchingRef.current && pointersRef.current.size >= 2 && pinchStartRef.current) {
+    if (isPinchingRef.current && touchPointersRef.current.size >= 2 && pinchStartRef.current) {
       e.preventDefault();
-      const pts = Array.from(pointersRef.current.values());
+      const pts = Array.from(touchPointersRef.current.values());
       const dist = Math.hypot(pts[1].clientX - pts[0].clientX, pts[1].clientY - pts[0].clientY) || 1;
       const midX = (pts[0].clientX + pts[1].clientX) / 2;
       const midY = (pts[0].clientY + pts[1].clientY) / 2;
@@ -266,11 +272,20 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   };
 
   const handlePointerEnd = (e: React.PointerEvent<SVGSVGElement>) => {
-    pointersRef.current.delete(e.pointerId);
+    if (e.pointerType === 'touch') {
+      touchPointersRef.current.delete(e.pointerId);
+      if (touchPointersRef.current.size === 0) {
+        isPinchingRef.current = false;
+        pinchStartRef.current = null;
+      }
+    }
 
-    if (pointersRef.current.size === 0) {
-      isPinchingRef.current = false;
-      pinchStartRef.current = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release errors
     }
 
     if (!isDrawingRef.current || activeDrawPointerIdRef.current !== e.pointerId) return;
@@ -319,7 +334,7 @@ export const SvgStage: React.FC<SvgStageProps> = ({
   };
 
   const resetZoom = () => {
-    pointersRef.current.clear();
+    touchPointersRef.current.clear();
     isPinchingRef.current = false;
     updateTransform({ scale: 1, x: 0, y: 0 });
   };
@@ -379,7 +394,6 @@ export const SvgStage: React.FC<SvgStageProps> = ({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerEnd}
           onPointerCancel={handlePointerEnd}
-          onPointerLeave={handlePointerEnd}
         >
           <defs>
             <clipPath id="clip-all-regions" clipRule="nonzero">
