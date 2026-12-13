@@ -1,11 +1,16 @@
-import React from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
-import { BookOpen, Compass, CreditCard, Palette, Shield, Sparkles, User } from 'lucide-react';
+import React, { useState } from 'react';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { BookOpen, BookOpenCheck, Compass, CreditCard, Palette, Shield, Sparkles, User } from 'lucide-react';
 import { useAppStore } from '../context/AppContext';
+import { StorybookModal } from '../features/stories/StorybookModal';
 
 export const ParentLayout: React.FC = () => {
   const { user, books } = useAppStore();
+  const navigate = useNavigate();
+  const [isStorybookOpen, setIsStorybookOpen] = useState(false);
+
   const samplePageId = books[0]?.pages[0]?.id || 'page-dino-1';
+  const isProUser = user?.subscriptionStatus === 'ACTIVE' || user?.role === 'ADMIN';
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
     `flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-extrabold transition ${
@@ -24,7 +29,7 @@ export const ParentLayout: React.FC = () => {
             </div>
             <div className="flex items-center gap-2">
               <span className="text-xl font-black tracking-tight text-slate-900">ColorJoy</span>
-              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-800">
+              <span className="hidden sm:inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-800">
                 Ages 3–8
               </span>
             </div>
@@ -52,9 +57,18 @@ export const ParentLayout: React.FC = () => {
           </nav>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsStorybookOpen(true)}
+              className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:opacity-95 active:scale-95 cursor-pointer"
+            >
+              <BookOpenCheck className="h-3.5 w-3.5" />
+              <span>Storybooks</span>
+            </button>
+
             <Link
               to={`/studio/${samplePageId}?kid=1`}
-              className="flex items-center gap-1.5 rounded-full bg-amber-300 px-4 py-2 text-xs font-black text-slate-900 shadow-xs transition hover:bg-amber-400"
+              className="hidden sm:flex items-center gap-1.5 rounded-full bg-amber-300 px-4 py-2 text-xs font-black text-slate-900 shadow-xs transition hover:bg-amber-400"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>Try Free Sample</span>
@@ -81,6 +95,13 @@ export const ParentLayout: React.FC = () => {
             © 2026 Color Joy Studio • Safe, Ad-Free Coloring for Kids
           </div>
           <nav className="flex flex-wrap items-center justify-center gap-5 font-bold">
+            <button
+              type="button"
+              onClick={() => setIsStorybookOpen(true)}
+              className="hover:text-purple-600 cursor-pointer"
+            >
+              Storybooks
+            </button>
             <Link to="/pricing" className="hover:text-purple-600">Pricing</Link>
             <Link to="/terms" className="hover:text-purple-600">Terms of Service</Link>
             <Link to="/privacy" className="hover:text-purple-600">Privacy Policy</Link>
@@ -88,6 +109,20 @@ export const ParentLayout: React.FC = () => {
           </nav>
         </div>
       </footer>
+
+      <StorybookModal
+        isOpen={isStorybookOpen}
+        isProUser={isProUser}
+        onClose={() => setIsStorybookOpen(false)}
+        onColorScene={(pageSlug) => {
+          const targetId = pageSlug === 'demo-cute-cat' ? samplePageId : pageSlug;
+          navigate(`/studio/${targetId}?kid=1`);
+        }}
+        onRequestUpgrade={() => {
+          setIsStorybookOpen(false);
+          navigate('/pricing');
+        }}
+      />
     </div>
   );
 };

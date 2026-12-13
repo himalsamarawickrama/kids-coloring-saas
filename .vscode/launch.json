@@ -1,0 +1,13 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "KidsColoringApiApplication",
+      "request": "launch",
+      "mainClass": "com.colorjoy.api.KidsColoringApiApplication",
+      "projectName": "kids-coloring-api",
+      "vmArgs": "-Xms128m -Xmx512m -XX:MaxMetaspaceSize=256m"
+    }
+  ]
+}
