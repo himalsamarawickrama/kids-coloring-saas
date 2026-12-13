@@ -1,8 +1,35 @@
-import { StorySceneTheater } from './StorySceneTheater';
+﻿import { StorySceneTheater } from './StorySceneTheater';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { apiUrl } from '../../config/api';
 import { FALLBACK_STORIES } from './storyData';
 import type { StoryBook } from './types';
+import { getChildProfile, personalizeStoryText } from '../personalization/childProfile';
+import { STARRING_STORIES } from '../personalization/starringStories';
+
+function buildPersonalizedStories(baseStories: StoryBook[]): StoryBook[] {
+  const profile = getChildProfile();
+  const customBooks: StoryBook[] = STARRING_STORIES.map((tpl) => ({
+    id: tpl.id,
+    slug: tpl.id,
+    title: personalizeStoryText(tpl.titleTemplate, profile),
+    ageGroup: tpl.ageRange,
+    coverEmoji: tpl.coverEmoji,
+    isPremium: !tpl.isFreeSample,
+    chapters: tpl.scenes.map((sc, index) => ({
+      id: sc.id,
+      chapterNumber: index + 1,
+      title: `Scene ${index + 1}: ${profile.nickname}`,
+      narrationText: personalizeStoryText(sc.textTemplate, profile),
+      pageSlug: 'demo-cute-cat',
+      choiceQuestion: `What should ${profile.nickname} do next?`,
+      choiceALabel: personalizeStoryText(sc.choiceA.labelTemplate, profile),
+      choiceANext: index + 2 <= tpl.scenes.length ? index + 2 : 1,
+      choiceBLabel: personalizeStoryText(sc.choiceB.labelTemplate, profile),
+      choiceBNext: index + 2 <= tpl.scenes.length ? index + 2 : 1,
+    })),
+  }));
+  return [...customBooks, ...baseStories];
+}
 
 interface StorybookModalProps {
   isOpen: boolean;
@@ -21,7 +48,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
   onColorScene,
   onRequestUpgrade,
 }) => {
-  const [stories, setStories] = useState<StoryBook[]>(FALLBACK_STORIES);
+  const [stories, setStories] = useState<StoryBook[]>(() => buildPersonalizedStories(FALLBACK_STORIES));
   const [ageFilter, setAgeFilter] = useState<string>('ALL');
   const [selectedStory, setSelectedStory] = useState<StoryBook | null>(null);
   const [chapterNum, setChapterNum] = useState<number>(1);
@@ -48,7 +75,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
             const fallback = FALLBACK_STORIES.find((f) => f.slug === item.slug);
             return { ...fallback, ...item, chapters: item.chapters || fallback?.chapters || [] };
           });
-          setStories(merged);
+          setStories(buildPersonalizedStories(merged));
         }
       })
       .catch(() => {});
@@ -192,7 +219,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-amber-200/80 bg-gradient-to-r from-amber-100 via-orange-100/80 to-purple-100 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-3xl shadow-sm ring-2 ring-amber-200">
-              {selectedStory ? selectedStory.coverEmoji : '📚'}
+              {selectedStory ? selectedStory.coverEmoji : 'ðŸ“š'}
             </div>
             <div>
               <h2 className="text-lg sm:text-2xl font-black tracking-tight text-slate-900">
@@ -200,7 +227,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
               </h2>
               <p className="text-xs sm:text-sm font-semibold text-slate-600">
                 {selectedStory
-                  ? `Page ${currentChapter?.chapterNumber || 1} of ${totalChapters} • Tap any word to hear it!`
+                  ? `Page ${currentChapter?.chapterNumber || 1} of ${totalChapters} â€¢ Tap any word to hear it!`
                   : 'Pick a storybook, listen along, and color every page!'}
               </p>
             </div>
@@ -216,7 +243,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
                 }}
                 className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs sm:text-sm font-black text-slate-800 shadow-sm ring-1 ring-slate-200 hover:bg-amber-50 cursor-pointer transition"
               >
-                <span>📖</span>
+                <span>ðŸ“–</span>
                 <span>Bookshelf</span>
               </button>
             )}
@@ -229,7 +256,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
               aria-label="Close Storybook"
               className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-base font-black text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-rose-500 hover:text-white cursor-pointer transition"
             >
-              ✕
+              âœ•
             </button>
           </div>
         </div>
@@ -242,9 +269,9 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
               <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   {[
-                    { id: 'ALL', label: '🌈 All Stories' },
-                    { id: '3-6', label: '🧸 Ages 3–6' },
-                    { id: '5-8', label: '🚀 Ages 5–8' },
+                    { id: 'ALL', label: 'ðŸŒˆ All Stories' },
+                    { id: '3-6', label: 'ðŸ§¸ Ages 3â€“6' },
+                    { id: '5-8', label: 'ðŸš€ Ages 5â€“8' },
                   ].map((tab) => (
                     <button
                       key={tab.id}
@@ -261,7 +288,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
                   ))}
                 </div>
                 <span className="text-xs font-bold text-slate-500">
-                  ⭐ Stars earned: {Object.keys(coloredPages).length}
+                  â­ Stars earned: {Object.keys(coloredPages).length}
                 </span>
               </div>
 
@@ -294,19 +321,19 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
                           <div className="flex flex-col items-end gap-1.5">
                             {book.isPremium ? (
                               <span className="rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 px-3.5 py-1 text-xs font-black text-white shadow-xs">
-                                ✨ PRO STORY
+                                âœ¨ PRO STORY
                               </span>
                             ) : (
                               <span className="rounded-full bg-emerald-100 px-3.5 py-1 text-xs font-black text-emerald-800">
-                                🎁 FREE BOOK
+                                ðŸŽ FREE BOOK
                               </span>
                             )}
                             <span className="rounded-full bg-amber-100/80 px-3 py-0.5 text-xs font-extrabold text-amber-900">
-                              {book.ageGroup} • {book.chapters.length} Pages
+                              {book.ageGroup} â€¢ {book.chapters.length} Pages
                             </span>
                             {bookStars > 0 && (
                               <span className="text-xs font-black text-amber-600">
-                                {'⭐'.repeat(bookStars)} ({bookStars}/{book.chapters.length} Colored)
+                                {'â­'.repeat(bookStars)} ({bookStars}/{book.chapters.length} Colored)
                               </span>
                             )}
                           </div>
@@ -328,7 +355,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
                             : 'bg-gradient-to-r from-amber-500 to-orange-500 group-hover:from-amber-600 group-hover:to-orange-600'
                         }`}
                       >
-                        {locked ? '🔒 Unlock Pro Storybook' : '📖 Open Book & Play'}
+                        {locked ? 'ðŸ”’ Unlock Pro Storybook' : 'ðŸ“– Open Book & Play'}
                       </button>
                     </div>
                   );
@@ -362,7 +389,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
                               : 'bg-white text-slate-700 hover:bg-amber-50'
                           }`}
                         >
-                          <span>{isDone ? '⭐' : '📄'}</span>
+                          <span>{isDone ? 'â­' : 'ðŸ“„'}</span>
                           <span>Page {ch.chapterNumber}</span>
                         </button>
                       );
@@ -377,7 +404,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
                       title="Change reading speed"
                       className="rounded-full bg-white px-3 py-2 text-xs font-black text-slate-700 shadow-xs border border-amber-200 hover:bg-amber-50 cursor-pointer"
                     >
-                      {readSpeed === 'slow' ? '🐢 Slow' : '🐇 Normal'}
+                      {readSpeed === 'slow' ? 'ðŸ¢ Slow' : 'ðŸ‡ Normal'}
                     </button>
 
                     <button
@@ -389,7 +416,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
                           : 'bg-indigo-600 text-white hover:bg-indigo-700'
                       }`}
                     >
-                      {isSpeaking ? '⏹ Stop Voice' : '🔊 Read Story to Me'}
+                      {isSpeaking ? 'â¹ Stop Voice' : 'ðŸ”Š Read Story to Me'}
                     </button>
                   </div>
                 </div>
@@ -405,7 +432,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
                         </span>
                         {coloredPages[`${selectedStory.slug}:${currentChapter.chapterNumber}`] && (
                           <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-black text-emerald-700">
-                            🌟 Scene Colored!
+                            ðŸŒŸ Scene Colored!
                           </span>
                         )}
                       </div>
@@ -432,7 +459,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
                     {currentChapter.choiceQuestion && (
                       <div className="mt-6 rounded-2xl bg-gradient-to-r from-indigo-50 to-purple-50 p-4 sm:p-5 border-2 border-indigo-200/80">
                         <p className="text-sm sm:text-base font-black text-indigo-950">
-                          🤔 {currentChapter.choiceQuestion}
+                          ðŸ¤” {currentChapter.choiceQuestion}
                         </p>
                         <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                           {currentChapter.choiceALabel && currentChapter.choiceANext && (
@@ -444,7 +471,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
                               }}
                               className="flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-xs sm:text-sm font-black text-indigo-700 shadow-sm border-2 border-indigo-200 hover:bg-indigo-600 hover:text-white cursor-pointer transition"
                             >
-                              <span>✨</span>
+                              <span>âœ¨</span>
                               <span>{currentChapter.choiceALabel}</span>
                             </button>
                           )}
@@ -457,7 +484,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
                               }}
                               className="flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-xs sm:text-sm font-black text-purple-700 shadow-sm border-2 border-purple-200 hover:bg-purple-600 hover:text-white cursor-pointer transition"
                             >
-                              <span>🌈</span>
+                              <span>ðŸŒˆ</span>
                               <span>{currentChapter.choiceBLabel}</span>
                             </button>
                           )}
@@ -501,13 +528,13 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
                         }}
                         className="flex w-full items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 px-5 py-4 text-base font-black text-white shadow-lg hover:from-emerald-600 hover:to-teal-600 active:scale-95 cursor-pointer transition"
                       >
-                        <span className="text-xl">🎨</span>
+                        <span className="text-xl">ðŸŽ¨</span>
                         <span>Color This Page Now!</span>
                       </button>
 
                       {completedCount === totalChapters && totalChapters > 0 && (
                         <div className="rounded-xl bg-amber-200/80 px-3 py-2 text-xs font-black text-amber-950">
-                          🏆 Awesome! You colored the whole storybook!
+                          ðŸ† Awesome! You colored the whole storybook!
                         </div>
                       )}
                     </div>
@@ -525,12 +552,12 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
                     }}
                     className="flex items-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-black text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer transition"
                   >
-                    <span>⬅</span>
+                    <span>â¬…</span>
                     <span>Previous Page</span>
                   </button>
 
                   <span className="text-xs sm:text-sm font-black text-slate-500">
-                    {completedCount} of {totalChapters} Pages Colored ⭐
+                    {completedCount} of {totalChapters} Pages Colored â­
                   </span>
 
                   {currentChapter.chapterNumber < totalChapters ? (
@@ -543,7 +570,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
                       className="flex items-center gap-2 rounded-2xl bg-amber-500 px-5 py-3 text-sm font-black text-white shadow-md hover:bg-amber-600 cursor-pointer transition"
                     >
                       <span>Next Page</span>
-                      <span>➡</span>
+                      <span>âž¡</span>
                     </button>
                   ) : (
                     <button
@@ -554,7 +581,7 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
                       }}
                       className="flex items-center gap-2 rounded-2xl bg-purple-600 px-5 py-3 text-sm font-black text-white shadow-md hover:bg-purple-700 cursor-pointer transition"
                     >
-                      <span>🎉 Finish Book</span>
+                      <span>ðŸŽ‰ Finish Book</span>
                     </button>
                   )}
                 </div>
@@ -566,3 +593,5 @@ export const StorybookModal: React.FC<StorybookModalProps> = ({
     </div>
   );
 };
+
+

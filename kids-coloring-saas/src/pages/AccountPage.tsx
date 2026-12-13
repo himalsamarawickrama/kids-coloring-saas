@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google';
 import { Lock, ShieldCheck, UserCheck } from 'lucide-react';
 import { useAppStore } from '../context/AppContext';
 import { PinPadModal } from '../features/kidmode/PinPadModal';
 import { hasParentPin, saveParentPin } from '../features/kidmode/pinStorage';
+import { ChildPersonalizationCard } from '../features/personalization/ChildPersonalizationCard';
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
 
@@ -114,7 +115,7 @@ export const AccountPage: React.FC = () => {
                 type="password"
                 required
                 minLength={8}
-                placeholder="••••••••"
+                placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="mt-1 h-12 w-full rounded-2xl border border-slate-200 px-4 text-sm outline-none focus:border-purple-500"
@@ -173,6 +174,8 @@ export const AccountPage: React.FC = () => {
               </button>
             </div>
           </div>
+
+          <ChildPersonalizationCard />
 
           <div className="mt-6 flex items-center gap-2 text-xs font-bold text-emerald-700">
             <ShieldCheck className="h-4 w-4" />

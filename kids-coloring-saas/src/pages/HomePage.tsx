@@ -6,7 +6,7 @@ import { COLORING_BOOKS } from '../data/mockCatalog';
 export const HomePage: React.FC = () => {
   return (
     <div className="mx-auto max-w-6xl px-4 py-10">
-      {/* Hero Section */}
+      {/* Guest-First Hero Section */}
       <section className="relative overflow-hidden rounded-[2.5rem] bg-gradient-to-br from-pink-200/80 via-purple-200/70 to-sky-200/80 p-8 shadow-sm md:p-14">
         <div className="grid items-center gap-10 md:grid-cols-2">
           <div>
@@ -16,20 +16,20 @@ export const HomePage: React.FC = () => {
             </div>
 
             <h1 className="text-4xl font-black leading-tight tracking-tight text-slate-900 md:text-6xl">
-              Color Your Imagination!
+              Coloring that turns into a story
             </h1>
 
             <p className="mt-4 text-lg leading-relaxed text-slate-700">
-              A calm, mess-free finger coloring studio built for kids aged 3–8. Works right in your phone, tablet, or computer browser—no app download required.
+              Color a character with little fingers, tap the magic sparkle button, and watch your child&apos;s own colors come alive on stage—built for ages 3–8.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-4">
               <Link
                 to="/studio/demo-cute-cat"
-                className="flex h-14 items-center gap-2 rounded-full bg-purple-600 px-8 text-base font-extrabold text-white shadow-lg transition hover:bg-purple-700 active:scale-95"
+                className="flex h-16 items-center gap-2 rounded-full bg-purple-600 px-8 text-base font-black text-white shadow-lg transition hover:bg-purple-700 active:scale-95"
               >
                 <Sparkles className="h-5 w-5" />
-                <span>Start Coloring Free</span>
+                <span>Color now, no signup</span>
               </Link>
 
               <Link
@@ -41,27 +41,30 @@ export const HomePage: React.FC = () => {
             </div>
 
             <p className="mt-4 text-xs font-bold text-slate-600">
-              No login or credit card needed to play free sample pages.
+              Zero signup, zero child data collected, instant play in your browser.
             </p>
           </div>
 
-          {/* Interactive Preview Card */}
+          {/* Interactive Reveal Preview Card */}
           <div className="flex flex-col items-center justify-center rounded-3xl bg-white/95 p-6 text-center shadow-xl">
-            <div className="flex h-52 w-52 items-center justify-center rounded-3xl bg-gradient-to-tr from-amber-100 via-pink-100 to-sky-100 text-8xl shadow-inner">
-              🐱
+            <div className="relative flex h-52 w-52 items-center justify-center rounded-3xl bg-gradient-to-tr from-amber-100 via-pink-100 to-sky-100 text-8xl shadow-inner">
+              <span>🐱</span>
+              <span className="absolute bottom-3 right-3 rounded-full bg-purple-600 px-3 py-1 text-xs font-black text-white shadow">
+                ✨ Bring to life
+              </span>
             </div>
             <span className="mt-4 rounded-full bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800">
-              FREE INSTANT-PLAY SAMPLE
+              GUEST INSTANT-PLAY • NO ACCOUNT NEEDED
             </span>
             <h2 className="mt-2 text-xl font-black text-slate-900">Playful Kitten</h2>
             <p className="mt-1 text-xs text-slate-500">
-              Try our smart stay-inside-the-lines brush & tap-fill right now!
+              Color 2 spots and tap ✨🎬 to turn your drawing into a 6-second keepsake video!
             </p>
             <Link
               to="/studio/demo-cute-cat"
-              className="mt-4 w-full rounded-2xl bg-amber-300 py-3.5 text-sm font-extrabold text-slate-900 transition hover:bg-amber-400"
+              className="mt-4 flex h-14 w-full items-center justify-center rounded-2xl bg-amber-300 text-sm font-black text-slate-900 transition hover:bg-amber-400"
             >
-              Tap to Color Now →
+              Color Now — No Signup →
             </Link>
           </div>
         </div>
@@ -70,7 +73,7 @@ export const HomePage: React.FC = () => {
       {/* How It Works */}
       <section className="mt-16">
         <h2 className="text-center text-2xl font-black text-slate-900 md:text-3xl">
-          Designed for Little Fingers & Peace of Mind
+          Designed for Little Fingers &amp; Peace of Mind
         </h2>
         <div className="mt-8 grid gap-6 md:grid-cols-3">
           <div className="rounded-3xl bg-white p-6 shadow-xs">
@@ -150,14 +153,42 @@ export const HomePage: React.FC = () => {
           Honest, Parent-Friendly Pricing
         </h2>
         <p className="mt-2 text-sm text-slate-600">
-          No surprise weekly charges. No hidden trials. Cancel anytime in two clicks.
+          Start with a 7-day free trial. Cancel or pause anytime in two clicks.
         </p>
 
         <div className="mx-auto mt-8 grid max-w-3xl gap-6 md:grid-cols-2">
+          <div className="relative rounded-3xl border-2 border-purple-500 bg-purple-50/40 p-6 text-left">
+            <span className="absolute -top-3 right-6 rounded-full bg-amber-300 px-3 py-1 text-xs font-black text-slate-900">
+              FOUNDING PARENT • SAVE 50%
+            </span>
+            <span className="text-xs font-extrabold uppercase text-purple-600">Yearly</span>
+            <div className="mt-2 flex items-baseline gap-1">
+              <span className="text-4xl font-black text-slate-900">$29.99</span>
+              <span className="text-sm font-bold text-slate-500">/ year ($2.49/mo)</span>
+            </div>
+            <ul className="mt-4 space-y-2 text-sm text-slate-700">
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-purple-600" /> Unlimited &ldquo;Bring it to life&rdquo; videos
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-purple-600" /> Full library + weekly Friday drops
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-purple-600" /> Printable PDFs + PIN-locked Kid Mode
+              </li>
+            </ul>
+            <Link
+              to="/pricing"
+              className="mt-6 block rounded-2xl bg-purple-600 py-3.5 text-center text-sm font-extrabold text-white shadow hover:bg-purple-700"
+            >
+              Start 7-Day Free Trial
+            </Link>
+          </div>
+
           <div className="rounded-3xl border-2 border-slate-100 p-6 text-left">
             <span className="text-xs font-extrabold uppercase text-slate-400">Monthly</span>
             <div className="mt-2 flex items-baseline gap-1">
-              <span className="text-4xl font-black text-slate-900">$5.99</span>
+              <span className="text-4xl font-black text-slate-900">$4.99</span>
               <span className="text-sm font-bold text-slate-500">/ month</span>
             </div>
             <ul className="mt-4 space-y-2 text-sm text-slate-600">
@@ -176,34 +207,6 @@ export const HomePage: React.FC = () => {
               className="mt-6 block rounded-2xl bg-slate-100 py-3.5 text-center text-sm font-extrabold text-slate-800 hover:bg-slate-200"
             >
               Choose Monthly
-            </Link>
-          </div>
-
-          <div className="relative rounded-3xl border-2 border-purple-500 bg-purple-50/40 p-6 text-left">
-            <span className="absolute -top-3 right-6 rounded-full bg-amber-300 px-3 py-1 text-xs font-black text-slate-900">
-              SAVE 44%
-            </span>
-            <span className="text-xs font-extrabold uppercase text-purple-600">Yearly</span>
-            <div className="mt-2 flex items-baseline gap-1">
-              <span className="text-4xl font-black text-slate-900">$39.99</span>
-              <span className="text-sm font-bold text-slate-500">/ year ($3.33/mo)</span>
-            </div>
-            <ul className="mt-4 space-y-2 text-sm text-slate-700">
-              <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-purple-600" /> Everything in Monthly
-              </li>
-              <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-purple-600" /> New books added every week
-              </li>
-              <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-purple-600" /> Cloud sync across devices
-              </li>
-            </ul>
-            <Link
-              to="/pricing"
-              className="mt-6 block rounded-2xl bg-purple-600 py-3.5 text-center text-sm font-extrabold text-white shadow hover:bg-purple-700"
-            >
-              Choose Yearly
             </Link>
           </div>
         </div>
