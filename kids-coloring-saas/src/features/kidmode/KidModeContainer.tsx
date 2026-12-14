@@ -103,7 +103,7 @@ export const KidModeContainer: React.FC<KidModeContainerProps> = ({
                     key={p.id}
                     type="button"
                     onClick={() => setCurrentPageId(p.id)}
-                    className={`h-8 w-8 rounded-full text-xs font-extrabold transition ${
+                    className={`h-12 w-12 rounded-full text-xs font-extrabold transition ${
                       p.id === activePage.id
                         ? 'bg-amber-400 text-slate-950'
                         : 'bg-slate-700 text-slate-200'
@@ -121,7 +121,7 @@ export const KidModeContainer: React.FC<KidModeContainerProps> = ({
               onPointerUp={stopHold}
               onPointerLeave={stopHold}
               onPointerCancel={stopHold}
-              className="relative flex h-11 items-center gap-1.5 overflow-hidden rounded-full border border-slate-700 bg-slate-800 px-3.5 text-xs font-bold text-slate-200 select-none"
+              className="relative flex h-12 items-center gap-1.5 overflow-hidden rounded-full border border-slate-700 bg-slate-800 px-3.5 text-xs font-bold text-slate-200 select-none"
             >
               <span
                 style={{ width: `${holdProgress}%` }}

@@ -76,7 +76,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               type="button"
               onClick={() => onSelectBrushSize(size)}
               aria-label={`Brush size ${size}`}
-              className={`flex h-9 w-9 items-center justify-center rounded-full ${
+              className={`flex h-12 w-12 items-center justify-center rounded-full ${
                 brushSize === size ? 'bg-slate-500' : ''
               }`}
             >
@@ -105,7 +105,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           disabled={!canRedo}
           onClick={onRedo}
           aria-label="Redo"
-          className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-700 text-slate-200 transition active:scale-95 disabled:opacity-35"
+          className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-700 text-slate-200 transition active:scale-95 disabled:opacity-35"
         >
           <Redo2 className="h-4 w-4" />
         </button>
@@ -114,7 +114,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           type="button"
           onClick={onReset}
           aria-label="Clear page"
-          className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-700 text-rose-300 transition active:scale-95"
+          className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-700 text-rose-300 transition active:scale-95"
         >
           <RotateCcw className="h-4 w-4" />
         </button>

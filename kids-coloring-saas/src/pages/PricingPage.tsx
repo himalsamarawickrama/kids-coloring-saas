@@ -13,7 +13,12 @@ export const PricingPage: React.FC = () => {
   const [paddle, setPaddle] = useState<Paddle | undefined>();
   const [loadingPlan, setLoadingPlan] = useState<'MONTHLY' | 'YEARLY' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [selectedPlan, setSelectedPlan] = useState<'MONTHLY' | 'YEARLY' | null>(null);
+  const [selectedPlan, setSelectedPlan] = useState<'MONTHLY' | 'YEARLY' | null>(() => {
+    const checkout = new URLSearchParams(window.location.search).get('checkout');
+    if (checkout === 'monthly') return 'MONTHLY';
+    if (checkout === 'yearly') return 'YEARLY';
+    return null;
+  });
   const [mathAnswer, setMathAnswer] = useState('');
   const [gateError, setGateError] = useState<string | null>(null);
 
@@ -83,6 +88,10 @@ export const PricingPage: React.FC = () => {
       return;
     }
     if (!user) {
+      sessionStorage.setItem(
+        'colorjoy_pending_checkout_plan',
+        selectedPlan === 'MONTHLY' ? 'monthly' : 'yearly',
+      );
       setSelectedPlan(null);
       navigate('/account');
       return;
@@ -91,6 +100,7 @@ export const PricingPage: React.FC = () => {
     setGateError(null);
     const planToCheckout = selectedPlan;
     setSelectedPlan(null);
+    navigate('/pricing', { replace: true });
     await handleCheckout(planToCheckout);
   };
 
@@ -128,7 +138,7 @@ export const PricingPage: React.FC = () => {
         </div>
       )}
 
-      {user?.subscriptionStatus === 'ACTIVE' && (
+      {(user?.subscriptionStatus === 'ACTIVE' || user?.subscriptionStatus === 'TRIALING') && (
         <div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-emerald-200 bg-emerald-50 p-6">
           <div>
             <p className="text-sm font-extrabold text-emerald-900">

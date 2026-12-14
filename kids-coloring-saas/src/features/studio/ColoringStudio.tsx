@@ -7,7 +7,7 @@ import { canTriggerFreeAnimation, recordAnimationUsed } from '../guest/guestSess
 import { BringToLifeModal } from '../reveal/BringToLifeModal';
 import { ColorPalette } from './ColorPalette';
 import { createInitialHistory, historyReducer } from './history';
-import { loadLocalArtwork, saveLocalArtwork } from './localSave';
+import { deleteLocalArtwork, loadLocalArtwork, saveLocalArtwork } from './localSave';
 import { SvgStage } from './SvgStage';
 import { Toolbar } from './Toolbar';
 
@@ -39,6 +39,9 @@ export const ColoringStudio: React.FC<ColoringStudioProps> = ({
 
   const coloredActionsCount =
     Object.keys(currentHistory.present.fills).length + currentHistory.present.strokes.length;
+  const hasArtwork =
+    Object.keys(currentHistory.present.fills).length > 0 ||
+    currentHistory.present.strokes.length > 0;
 
   useEffect(() => {
     let active = true;
@@ -57,11 +60,15 @@ export const ColoringStudio: React.FC<ColoringStudioProps> = ({
   useEffect(() => {
     if (!isLoaded) return;
     const timer = setTimeout(() => {
-      saveLocalArtwork(page.id, currentHistory.present);
-      onSave?.(currentHistory.present);
+      if (hasArtwork) {
+        saveLocalArtwork(page.id, currentHistory.present);
+        onSave?.(currentHistory.present);
+      } else {
+        deleteLocalArtwork(page.id);
+      }
     }, 500);
     return () => clearTimeout(timer);
-  }, [currentHistory.present, isLoaded, page.id, onSave]);
+  }, [currentHistory.present, hasArtwork, isLoaded, page.id, onSave]);
 
   const dispatchAction = (action: Parameters<typeof dispatch>[0]) => {
     if (undoRedoOverride) {
@@ -92,7 +99,8 @@ export const ColoringStudio: React.FC<ColoringStudioProps> = ({
   };
 
   const handleBringToLife = () => {
-    const isPaid = Boolean((user as { isSubscribed?: boolean } | null)?.isSubscribed);
+    const isPaid =
+      user?.subscriptionStatus === 'ACTIVE' || user?.subscriptionStatus === 'TRIALING';
     if (!canTriggerFreeAnimation(isPaid)) {
       setShowParentKeyPrompt(true);
       return;

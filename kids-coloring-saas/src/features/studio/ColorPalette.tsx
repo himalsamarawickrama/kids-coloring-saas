@@ -24,7 +24,7 @@ export const ColorPalette: React.FC<ColorPaletteProps> = ({
             onClick={() => onSelectColor(hex)}
             aria-label={`Select color ${hex}`}
             style={{ backgroundColor: hex }}
-            className={`h-11 w-11 shrink-0 rounded-full border-2 transition-transform ${
+            className={`h-12 w-12 shrink-0 rounded-full border-2 transition-transform ${
               isSelected
                 ? 'scale-115 border-white ring-4 ring-amber-400'
                 : 'border-slate-600 hover:scale-105'

@@ -1,5 +1,6 @@
 ﻿import React, { useState } from 'react';
 import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google';
+import { useNavigate } from 'react-router-dom';
 import { Lock, ShieldCheck, UserCheck } from 'lucide-react';
 import { useAppStore } from '../context/AppContext';
 import { PinPadModal } from '../features/kidmode/PinPadModal';
@@ -10,6 +11,7 @@ const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
 
 export const AccountPage: React.FC = () => {
   const { user, backendConnected, loginParent, loginWithGoogle, logout } = useAppStore();
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isRegister, setIsRegister] = useState(true);
@@ -18,12 +20,20 @@ export const AccountPage: React.FC = () => {
   const [showPinModal, setShowPinModal] = useState(false);
   const [pinConfigured, setPinConfigured] = useState(() => hasParentPin());
 
+  const continuePendingCheckout = () => {
+    const plan = sessionStorage.getItem('colorjoy_pending_checkout_plan');
+    if (plan !== 'monthly' && plan !== 'yearly') return;
+    sessionStorage.removeItem('colorjoy_pending_checkout_plan');
+    navigate(`/pricing?checkout=${plan}`, { replace: true });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setLoading(true);
     try {
       await loginParent(email.trim(), password, isRegister);
+      continuePendingCheckout();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Authentication failed');
     } finally {
@@ -76,6 +86,7 @@ export const AccountPage: React.FC = () => {
                     setErrorMsg(null);
                     try {
                       await loginWithGoogle(cred.credential);
+                      continuePendingCheckout();
                     } catch (err: unknown) {
                       setErrorMsg(err instanceof Error ? err.message : 'Google sign-in failed');
                     }

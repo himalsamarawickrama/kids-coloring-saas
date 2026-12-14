@@ -78,6 +78,9 @@ export const BringToLifeModal: React.FC<BringToLifeModalProps> = ({
   const [isRecording, setIsRecording] = useState(true);
   const [replaySeed, setReplaySeed] = useState(0);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [parentCheckPassed, setParentCheckPassed] = useState(false);
+  const [parentAnswer, setParentAnswer] = useState('');
+  const [parentCheckError, setParentCheckError] = useState<string | null>(null);
 
   const childName = getChildProfile().nickname;
 
@@ -371,13 +374,52 @@ export const BringToLifeModal: React.FC<BringToLifeModalProps> = ({
           )}
         </div>
 
-        {!user && GOOGLE_CLIENT_ID && (
+        {!user && GOOGLE_CLIENT_ID && !parentCheckPassed && (
+          <div className="mt-4 rounded-2xl bg-purple-50 p-4 text-center">
+            <p className="text-sm font-extrabold text-slate-800">Grown-up check</p>
+            <label htmlFor="reveal-parent-answer" className="mt-2 block text-sm font-bold text-slate-700">
+              8 + 4 = ?
+            </label>
+            <input
+              id="reveal-parent-answer"
+              type="number"
+              inputMode="numeric"
+              value={parentAnswer}
+              onChange={(event) => {
+                setParentAnswer(event.target.value);
+                setParentCheckError(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  if (parentAnswer.trim() === '12') setParentCheckPassed(true);
+                  else setParentCheckError('Please ask a grown-up to answer the question.');
+                }
+              }}
+              className="mt-2 h-12 w-full rounded-xl border border-purple-200 bg-white px-3 text-center text-base font-bold outline-none focus:border-purple-500"
+            />
+            {parentCheckError && (
+              <p className="mt-2 text-xs font-bold text-rose-600">{parentCheckError}</p>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (parentAnswer.trim() === '12') setParentCheckPassed(true);
+                else setParentCheckError('Please ask a grown-up to answer the question.');
+              }}
+              className="mt-3 h-12 w-full rounded-xl bg-purple-600 text-sm font-extrabold text-white hover:bg-purple-700"
+            >
+              Continue to Parent Sign-In
+            </button>
+          </div>
+        )}
+
+        {!user && GOOGLE_CLIENT_ID && parentCheckPassed && (
           <div className="mt-4 rounded-2xl bg-purple-50 p-4 text-center">
             <p className="text-xs font-extrabold text-slate-800">
               Save {childName !== 'Little Artist' ? `${childName}'s` : 'this'} artwork to your Fridge Gallery?
             </p>
             <p className="mt-0.5 text-[11px] text-slate-500">
-              Grown-ups: sign in with Google in 1 tap (free).
+              Grown-ups: sign in with Google to save artwork to your Fridge Gallery.
             </p>
             {authError && <p className="mt-1 text-xs font-bold text-rose-600">{authError}</p>}
             <div className="mt-3 flex justify-center">

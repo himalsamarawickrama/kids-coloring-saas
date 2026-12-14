@@ -5,7 +5,6 @@ export interface FridgeSharePayload {
   shareId: string;
   pageId: string;
   title: string;
-  nickname: string;
   snapshot: StudioSnapshot;
   heartCount?: number;
   sticker?: string | null;

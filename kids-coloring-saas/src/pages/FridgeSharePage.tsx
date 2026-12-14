@@ -155,7 +155,7 @@ export const FridgeSharePage: React.FC = () => {
             Special artwork for family
           </div>
           <h1 className="mt-4 text-3xl font-black text-slate-900 md:text-4xl">
-            {payload.nickname}&apos;s Fridge Masterpiece
+            A Fridge Masterpiece
           </h1>
           <p className="mt-1 text-sm font-bold text-slate-500">{payload.title}</p>
 

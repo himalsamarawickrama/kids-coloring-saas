@@ -13,22 +13,32 @@ export const ChildPersonalizationCard: React.FC = () => {
   const [favoriteAnimal, setFavoriteAnimal] = useState(initial.favoriteAnimal);
   const [savedBanner, setSavedBanner] = useState(false);
   const [deletedBanner, setDeletedBanner] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    saveChildProfile({ nickname, favoriteColor, favoriteAnimal });
+    const saved = saveChildProfile({ nickname, favoriteColor, favoriteAnimal });
+    setNickname(saved.nickname);
     setSavedBanner(true);
     setDeletedBanner(false);
+    setDeleteError(null);
     setTimeout(() => setSavedBanner(false), 3000);
   };
 
-  const handleDelete = () => {
-    deleteAllChildData();
-    const reset = getChildProfile();
-    setNickname(reset.nickname);
-    setFavoriteColor(reset.favoriteColor);
-    setFavoriteAnimal(reset.favoriteAnimal);
-    setDeletedBanner(true);
+  const handleDelete = async () => {
+    setDeleteError(null);
+    try {
+      await deleteAllChildData();
+      const reset = getChildProfile();
+      setNickname(reset.nickname);
+      setFavoriteColor(reset.favoriteColor);
+      setFavoriteAnimal(reset.favoriteAnimal);
+      setDeletedBanner(true);
+    } catch (error: unknown) {
+      setDeleteError(
+        error instanceof Error ? error.message : 'Unable to delete all saved child data.',
+      );
+    }
   };
 
   return (
@@ -46,7 +56,7 @@ export const ChildPersonalizationCard: React.FC = () => {
           <label className="block text-[11px] font-extrabold text-slate-700">Child Nickname</label>
           <input
             type="text"
-            maxLength={20}
+            maxLength={12}
             value={nickname}
             onChange={(e) => setNickname(e.target.value)}
             placeholder="e.g. Mia"
@@ -86,7 +96,7 @@ export const ChildPersonalizationCard: React.FC = () => {
 
           <button
             type="button"
-            onClick={handleDelete}
+            onClick={() => void handleDelete()}
             className="flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-4 py-2.5 text-xs font-extrabold text-rose-600 hover:bg-rose-50"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -104,6 +114,11 @@ export const ChildPersonalizationCard: React.FC = () => {
         <p className="mt-3 flex items-center gap-1.5 text-xs font-extrabold text-rose-700">
           <ShieldAlert className="h-4 w-4" />
           <span>All local child profile preferences and cached drawings have been wiped.</span>
+        </p>
+      )}
+      {deleteError && (
+        <p role="alert" className="mt-3 text-xs font-extrabold text-rose-700">
+          Could not finish deleting saved child data: {deleteError}
         </p>
       )}
     </div>

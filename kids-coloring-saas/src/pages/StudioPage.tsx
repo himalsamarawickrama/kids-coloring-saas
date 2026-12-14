@@ -58,7 +58,7 @@ export const StudioPage: React.FC = () => {
           </div>
           <h1 className="mt-4 text-2xl font-black">Grown-Up Unlock Required</h1>
           <p className="mt-2 text-sm text-slate-600">
-            You finished the free sample! Subscribe for $5.99/month or $39.99/year to unlock all coloring books and printable PDFs.
+            You finished the free sample! Subscribe for $4.99/month or $29.99/year to unlock all coloring books and printable PDFs.
           </p>
           <div className="mt-6 flex flex-col gap-3">
             <Link
@@ -112,7 +112,7 @@ export const StudioPage: React.FC = () => {
             <button
               type="button"
               onClick={handleStartKidMode}
-              className="flex h-10 items-center gap-1.5 rounded-full bg-purple-600 px-4 text-xs font-extrabold text-white shadow transition hover:bg-purple-500"
+              className="flex h-12 items-center gap-1.5 rounded-full bg-purple-600 px-4 text-xs font-extrabold text-white shadow transition hover:bg-purple-500"
             >
               <Lock className="h-3.5 w-3.5" />
               <span>Kid Mode</span>
@@ -121,7 +121,7 @@ export const StudioPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('/explore')}
-              className="flex h-10 items-center gap-1 rounded-full bg-slate-800 px-3.5 text-xs font-bold text-slate-200 hover:bg-slate-700"
+              className="flex h-12 items-center gap-1 rounded-full bg-slate-800 px-3.5 text-xs font-bold text-slate-200 hover:bg-slate-700"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Exit</span>

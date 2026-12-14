@@ -9,7 +9,7 @@ export interface ParentUser {
   email: string;
   name: string;
   role: 'PARENT' | 'ADMIN';
-  subscriptionStatus: 'NONE' | 'ACTIVE';
+  subscriptionStatus: 'NONE' | 'ACTIVE' | 'TRIALING';
   plan: 'MONTHLY' | 'YEARLY' | null;
 }
 
@@ -208,7 +208,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const info = findPageById(pageId);
     if (!info) return false;
     if (info.isFreeSample) return true;
-    return user?.subscriptionStatus === 'ACTIVE';
+    return user?.subscriptionStatus === 'ACTIVE' || user?.subscriptionStatus === 'TRIALING';
   };
 
   return (

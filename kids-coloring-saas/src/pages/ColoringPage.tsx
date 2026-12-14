@@ -207,20 +207,22 @@ export const ColoringPage: React.FC = () => {
     const content = themes[themeKey];
     document.title = `${content.title} | Print & Color Free | Color Joy`;
 
-    const setMeta = (name: string, value: string) => {
-      let element = document.querySelector(`meta[name="${name}"]`) as HTMLMetaElement | null;
+    const setMeta = (attribute: 'name' | 'property', key: string, value: string) => {
+      let element = document.querySelector(
+        `meta[${attribute}="${key}"]`,
+      ) as HTMLMetaElement | null;
       if (!element) {
         element = document.createElement('meta');
-        element.setAttribute('name', name);
+        element.setAttribute(attribute, key);
         document.head.appendChild(element);
       }
       element.setAttribute('content', value);
     };
 
-    setMeta('description', content.description);
-    setMeta('robots', 'index,follow');
-    setMeta('og:title', content.title);
-    setMeta('og:description', content.description);
+    setMeta('name', 'description', content.description);
+    setMeta('name', 'robots', 'index,follow');
+    setMeta('property', 'og:title', content.title);
+    setMeta('property', 'og:description', content.description);
 
     let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
     if (!canonical) {

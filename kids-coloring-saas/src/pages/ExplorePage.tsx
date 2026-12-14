@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Heart, Lock, Search, Sparkles } from 'lucide-react';
-import { COLORING_BOOKS, type BookCategory } from '../data/mockCatalog';
+import { type BookCategory } from '../data/mockCatalog';
 import { useAppStore } from '../context/AppContext';
 
 const CATEGORIES: Array<'All' | BookCategory> = [
@@ -17,7 +17,8 @@ export const ExplorePage: React.FC = () => {
   const [query, setQuery] = useState('');
   const { user, books, favorites, toggleFavorite } = useAppStore();
 
-  const isSubscribed = user?.subscriptionStatus === 'ACTIVE';
+  const isSubscribed =
+    user?.subscriptionStatus === 'ACTIVE' || user?.subscriptionStatus === 'TRIALING';
 
   const filteredBooks = books.filter((b) => {
     const matchesCat = selectedCat === 'All' || b.category === selectedCat;

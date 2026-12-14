@@ -61,7 +61,7 @@ export const TermsPage: React.FC = () => (
     <section>
       <h2 className="text-base font-extrabold text-slate-900">3. Subscriptions & Merchant of Record</h2>
       <p className="mt-1">
-        We offer Monthly ($5.99/month) and Yearly ($39.99/year) family memberships. Our order process is
+        We offer Monthly ($4.99/month) and Yearly ($29.99/year) family memberships. Our order process is
         conducted by our online reseller and Merchant of Record, <strong>Paddle.com</strong>, which handles
         customer service inquiries, tax compliance, and billing. Subscriptions automatically renew unless
         canceled before the renewal date.

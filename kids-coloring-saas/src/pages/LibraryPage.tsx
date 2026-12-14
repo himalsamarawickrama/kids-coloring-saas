@@ -69,7 +69,8 @@ const ArtworkThumbnail: React.FC<{
 
 export const LibraryPage: React.FC = () => {
   const { user, favorites, recentPageIds, findPageById } = useAppStore();
-  const isSubscribed = user?.subscriptionStatus === 'ACTIVE';
+  const isSubscribed =
+    user?.subscriptionStatus === 'ACTIVE' || user?.subscriptionStatus === 'TRIALING';
   const [artworks, setArtworks] = useState<Array<{ pageId: string; snapshot: StudioSnapshot }>>([]);
   const [reactions, setReactions] = useState<Record<string, FridgeReaction>>({});
   const [shareStatus, setShareStatus] = useState<string | null>(null);
@@ -88,7 +89,6 @@ export const LibraryPage: React.FC = () => {
       shareId,
       pageId,
       title,
-      nickname: getChildProfile().nickname,
       snapshot,
       heartCount: reactions[shareId]?.heartCount || 0,
       sticker: reactions[shareId]?.sticker || null,
@@ -96,8 +96,8 @@ export const LibraryPage: React.FC = () => {
     saveSharePayload(payload);
     const url = `${window.location.origin}/fridge/${shareId}#data=${encodeFridgePayload(payload)}`;
     const shareData = {
-      title: `${payload.nickname}'s artwork`,
-      text: `A colorful masterpiece from ${payload.nickname}!`,
+      title: 'A coloring masterpiece',
+      text: 'Take a look at this colorful masterpiece!',
       url,
     };
 
@@ -134,7 +134,7 @@ export const LibraryPage: React.FC = () => {
             to="/pricing"
             className="rounded-full bg-purple-600 px-6 py-3 text-sm font-extrabold text-white shadow hover:bg-purple-700"
           >
-            Unlock Full Library ($5.99/mo)
+            Unlock Full Library ($4.99/mo)
           </Link>
         )}
       </div>
