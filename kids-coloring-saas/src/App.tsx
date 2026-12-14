@@ -11,6 +11,7 @@ import { AdminPage } from './pages/AdminPage';
 import { StudioPage } from './pages/StudioPage';
 import { PrivacyPolicyPage, RefundPolicyPage, TermsPage } from './pages/LegalPages';
 import { ColoringPage } from './pages/ColoringPage';
+import { FridgeSharePage } from './pages/FridgeSharePage';
 
 export const App: React.FC = () => {
   return (
@@ -18,6 +19,7 @@ export const App: React.FC = () => {
       <BrowserRouter>
         <Routes>
           <Route path="/studio/:pageId" element={<StudioPage />} />
+          <Route path="/fridge/:shareId" element={<FridgeSharePage />} />
           <Route element={<ParentLayout />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/explore" element={<ExplorePage />} />
