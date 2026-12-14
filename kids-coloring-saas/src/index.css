@@ -11,3 +11,79 @@
     -webkit-touch-callout: none;
   }
 }
+
+.print-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  html,
+  body,
+  #root {
+    height: auto !important;
+    min-height: 0 !important;
+    background: #fff !important;
+  }
+
+  header,
+  footer,
+  nav,
+  .print-hide {
+    display: none !important;
+  }
+
+  .coloring-page {
+    max-width: none !important;
+    width: 190mm !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+  }
+
+  .print-sheet {
+    display: flex;
+    width: 190mm;
+    height: 277mm;
+    box-sizing: border-box;
+    flex-direction: column;
+    border: 1px solid #111827;
+    background: #fff;
+  }
+
+  .print-sheet-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 8mm 10mm 4mm;
+  }
+
+  .print-sheet-heading span {
+    font-size: 12px;
+    font-weight: 900;
+  }
+
+  .print-sheet-heading h2 {
+    margin: 0;
+    font-size: 20px;
+  }
+
+  .print-artwork {
+    width: 170mm;
+    height: 220mm;
+    margin: 2mm auto;
+  }
+
+  .print-name {
+    margin: auto 10mm 8mm;
+    font-size: 14px;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

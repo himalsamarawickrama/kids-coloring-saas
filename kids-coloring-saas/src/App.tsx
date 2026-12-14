@@ -10,6 +10,7 @@ import { AccountPage } from './pages/AccountPage';
 import { AdminPage } from './pages/AdminPage';
 import { StudioPage } from './pages/StudioPage';
 import { PrivacyPolicyPage, RefundPolicyPage, TermsPage } from './pages/LegalPages';
+import { ColoringPage } from './pages/ColoringPage';
 
 export const App: React.FC = () => {
   return (
@@ -24,6 +25,7 @@ export const App: React.FC = () => {
             <Route path="/pricing" element={<PricingPage />} />
             <Route path="/account" element={<AccountPage />} />
             <Route path="/admin" element={<AdminPage />} />
+            <Route path="/coloring-pages/:theme" element={<ColoringPage />} />
             <Route path="/terms" element={<TermsPage />} />
             <Route path="/privacy" element={<PrivacyPolicyPage />} />
             <Route path="/refund-policy" element={<RefundPolicyPage />} />
