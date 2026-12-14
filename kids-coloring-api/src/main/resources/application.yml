@@ -30,6 +30,6 @@ app:
   paddle:
     environment: ${PADDLE_ENV:sandbox}
     api-key: ${PADDLE_API_KEY:pdl_sdbx_placeholder}
-    webhook-secret: ${PADDLE_WEBHOOK_SECRET:pdl_ntfset_placeholder}
+    webhook-secret: ${PADDLE_WEBHOOK_SECRET:}
     monthly-price-id: ${PADDLE_PRICE_MONTHLY:pri_01m90pdv110sym4ehpf4r0j80c}
     yearly-price-id: ${PADDLE_PRICE_YEARLY:pri_01m90pg9q1ke3q472nzxy9qbcy}

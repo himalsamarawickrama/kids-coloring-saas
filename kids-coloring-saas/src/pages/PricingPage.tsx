@@ -1,16 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { initializePaddle, type Paddle } from '@paddle/paddle-js';
 import { CheckCircle2, CreditCard, Lock, ShieldCheck, X } from 'lucide-react';
 import { colorJoyApi } from '../api/client';
 import { useAppStore } from '../context/AppContext';
+import { initializePaddleV2, type PaddleV2 } from '../integrations/paddle';
 
 const PADDLE_TOKEN = import.meta.env.VITE_PADDLE_CLIENT_TOKEN || '';
+const PADDLE_PRICE_IDS = {
+  MONTHLY: import.meta.env.VITE_PADDLE_MONTHLY_PRICE_ID || 'pri_01m90pdv110sym4ehpf4r0j80c',
+  YEARLY: import.meta.env.VITE_PADDLE_YEARLY_PRICE_ID || 'pri_01m90pg9q1ke3q472nzxy9qbcy',
+};
 
 export const PricingPage: React.FC = () => {
-  const { user, backendConnected, subscribePlan, cancelSubscription } = useAppStore();
+  const { user, refreshUserProfile } = useAppStore();
   const navigate = useNavigate();
-  const [paddle, setPaddle] = useState<Paddle | undefined>();
+  const [paddle, setPaddle] = useState<PaddleV2 | null>(null);
   const [loadingPlan, setLoadingPlan] = useState<'MONTHLY' | 'YEARLY' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<'MONTHLY' | 'YEARLY' | null>(() => {
@@ -23,15 +27,46 @@ export const PricingPage: React.FC = () => {
   const [gateError, setGateError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (PADDLE_TOKEN && PADDLE_TOKEN !== 'YOUR_PADDLE_CLIENT_TOKEN') {
-      initializePaddle({
-        environment: PADDLE_TOKEN.startsWith('live_') ? 'production' : 'sandbox',
-        token: PADDLE_TOKEN,
-      }).then((instance) => {
-        if (instance) setPaddle(instance);
+    let active = true;
+    initializePaddleV2(PADDLE_TOKEN, async (event) => {
+      if (event.name !== 'checkout.completed' || !active) return;
+
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        try {
+          const profile = await refreshUserProfile();
+          if (profile.subscriptionStatus === 'ACTIVE' || profile.subscriptionStatus === 'TRIALING') {
+            if (active) setErrorMsg(null);
+            return;
+          }
+        } catch {
+          if (attempt === 4 && active) {
+            setErrorMsg('Payment completed, but subscription confirmation is still processing. Please refresh shortly.');
+            return;
+          }
+        }
+
+        if (attempt < 4) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1500));
+        }
+      }
+
+      if (active) {
+        setErrorMsg('Payment completed, but subscription confirmation is still processing. Please refresh shortly.');
+      }
+    })
+      .then((instance) => {
+        if (active) setPaddle(instance);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setErrorMsg(error instanceof Error ? error.message : 'Unable to initialize Paddle checkout.');
+        }
       });
-    }
-  }, []);
+
+    return () => {
+      active = false;
+    };
+  }, [refreshUserProfile]);
 
   const openPlanGate = (plan: 'MONTHLY' | 'YEARLY') => {
     setSelectedPlan(plan);
@@ -48,32 +83,22 @@ export const PricingPage: React.FC = () => {
 
   const handleCheckout = async (plan: 'MONTHLY' | 'YEARLY') => {
     setErrorMsg(null);
-
-    if (!backendConnected) {
-      await subscribePlan(plan);
-      navigate('/library');
+    if (!user) {
+      setErrorMsg('Please sign in as a parent before opening checkout.');
+      return;
+    }
+    if (!paddle) {
+      setErrorMsg('Paddle checkout is not ready yet. Please try again in a moment.');
       return;
     }
 
     setLoadingPlan(plan);
     try {
-      const cfg = await colorJoyApi.createCheckout(plan);
-      if (cfg.mode === 'demo' || !paddle) {
-        // Fallback when Paddle Sandbox/Live keys are still placeholders
-        await subscribePlan(plan);
-        navigate('/library');
-      } else {
-        paddle.Checkout.open({
-          items: [{ priceId: cfg.priceId, quantity: 1 }],
-          customer: { email: cfg.customerEmail },
-          customData: cfg.customData,
-          settings: {
-            displayMode: 'overlay',
-            theme: 'light',
-            successUrl: cfg.successUrl,
-          },
-        });
-      }
+      paddle.Checkout.open({
+        items: [{ priceId: PADDLE_PRICE_IDS[plan], quantity: 1 }],
+        customer: { email: user.email },
+        customData: { userId: String(user.id) },
+      });
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to open Paddle checkout');
     } finally {
@@ -107,14 +132,14 @@ export const PricingPage: React.FC = () => {
   const handleManageBilling = async () => {
     try {
       const { url } = await colorJoyApi.createBillingPortal();
-      if (url.startsWith('http') && !url.includes('localhost:5173/pricing')) {
-        window.location.href = url;
-        return;
+      const portalUrl = new URL(url, window.location.origin);
+      if (portalUrl.protocol !== 'https:' || portalUrl.origin === window.location.origin) {
+        throw new Error('The Paddle billing portal is not available for this subscription yet.');
       }
-    } catch {
-      // Fallback for local simulated subscription
+      window.location.assign(portalUrl.href);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to open the Paddle billing portal.');
     }
-    await cancelSubscription();
   };
 
   return (

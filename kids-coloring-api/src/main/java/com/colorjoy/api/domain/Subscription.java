@@ -13,11 +13,11 @@ public class Subscription {
     @Column(name = "user_id", nullable = false, unique = true)
     private UUID userId;
 
-    @Column(name = "stripe_customer_id")
-    private String stripeCustomerId;
+    @Column(name = "paddle_customer_id")
+    private String paddleCustomerId;
 
-    @Column(name = "stripe_subscription_id")
-    private String stripeSubscriptionId;
+    @Column(name = "paddle_subscription_id")
+    private String paddleSubscriptionId;
 
     @Column(nullable = false)
     private String plan;
@@ -35,10 +35,10 @@ public class Subscription {
     public void setId(UUID id) { this.id = id; }
     public UUID getUserId() { return userId; }
     public void setUserId(UUID userId) { this.userId = userId; }
-    public String getStripeCustomerId() { return stripeCustomerId; }
-    public void setStripeCustomerId(String stripeCustomerId) { this.stripeCustomerId = stripeCustomerId; }
-    public String getStripeSubscriptionId() { return stripeSubscriptionId; }
-    public void setStripeSubscriptionId(String stripeSubscriptionId) { this.stripeSubscriptionId = stripeSubscriptionId; }
+    public String getPaddleCustomerId() { return paddleCustomerId; }
+    public void setPaddleCustomerId(String paddleCustomerId) { this.paddleCustomerId = paddleCustomerId; }
+    public String getPaddleSubscriptionId() { return paddleSubscriptionId; }
+    public void setPaddleSubscriptionId(String paddleSubscriptionId) { this.paddleSubscriptionId = paddleSubscriptionId; }
     public String getPlan() { return plan; }
     public void setPlan(String plan) { this.plan = plan; }
     public String getStatus() { return status; }

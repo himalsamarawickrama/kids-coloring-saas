@@ -1,8 +1,10 @@
 package com.colorjoy.api.web;
 
 import com.colorjoy.api.domain.RefreshToken;
+import com.colorjoy.api.domain.Subscription;
 import com.colorjoy.api.domain.UserAccount;
 import com.colorjoy.api.repository.RefreshTokenRepository;
+import com.colorjoy.api.repository.SubscriptionRepository;
 import com.colorjoy.api.repository.UserAccountRepository;
 import com.colorjoy.api.security.JwtService;
 import com.colorjoy.api.service.EntitlementService;
@@ -20,6 +22,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestClient;
@@ -43,6 +46,7 @@ public class AuthController {
 
     private final UserAccountRepository userRepo;
     private final RefreshTokenRepository refreshRepo;
+    private final SubscriptionRepository subscriptionRepo;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final EntitlementService entitlementService;
@@ -53,6 +57,7 @@ public class AuthController {
     public AuthController(
             UserAccountRepository userRepo,
             RefreshTokenRepository refreshRepo,
+            SubscriptionRepository subscriptionRepo,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
             EntitlementService entitlementService,
@@ -61,6 +66,7 @@ public class AuthController {
     ) {
         this.userRepo = userRepo;
         this.refreshRepo = refreshRepo;
+        this.subscriptionRepo = subscriptionRepo;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.entitlementService = entitlementService;
@@ -80,8 +86,26 @@ public class AuthController {
             UUID userId,
             String email,
             String role,
-            boolean subscribed
+            boolean subscribed,
+            String subscriptionStatus,
+            String plan
     ) {}
+
+    public record UserProfileResponse(
+            UUID userId,
+            String email,
+            String role,
+            String subscriptionStatus,
+            String plan
+    ) {}
+
+    @GetMapping("/me")
+    public UserProfileResponse getCurrentProfile(Authentication auth) {
+        UUID userId = (UUID) auth.getPrincipal();
+        UserAccount user = userRepo.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        return profileFor(user);
+    }
 
     @PostMapping("/register")
     @Transactional
@@ -215,8 +239,28 @@ public class AuthController {
                 .build();
         res.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
 
+        UserProfileResponse profile = profileFor(user);
         boolean subscribed = entitlementService.hasActiveSubscription(user.getId());
-        return ResponseEntity.ok(new AuthResponse(accessToken, user.getId(), user.getEmail(), user.getRole(), subscribed));
+        return ResponseEntity.ok(new AuthResponse(
+                accessToken,
+                user.getId(),
+                user.getEmail(),
+                user.getRole(),
+                subscribed,
+                profile.subscriptionStatus(),
+                profile.plan()
+        ));
+    }
+
+    private UserProfileResponse profileFor(UserAccount user) {
+        Subscription subscription = subscriptionRepo.findByUserId(user.getId()).orElse(null);
+        return new UserProfileResponse(
+                user.getId(),
+                user.getEmail(),
+                user.getRole(),
+                subscription == null ? "NONE" : subscription.getStatus(),
+                subscription == null ? null : subscription.getPlan()
+        );
     }
 
     private String extractCookie(HttpServletRequest req, String name) {

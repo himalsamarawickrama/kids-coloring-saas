@@ -1,0 +1,5 @@
+ALTER TABLE subscriptions RENAME COLUMN stripe_customer_id TO paddle_customer_id;
+ALTER TABLE subscriptions RENAME COLUMN stripe_subscription_id TO paddle_subscription_id;
+
+ALTER INDEX idx_subscriptions_stripe_customer RENAME TO idx_subscriptions_paddle_customer;
+ALTER INDEX idx_subscriptions_stripe_sub RENAME TO idx_subscriptions_paddle_sub;

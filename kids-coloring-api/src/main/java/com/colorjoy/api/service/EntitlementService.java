@@ -33,7 +33,8 @@ public class EntitlementService {
     }
 
     private boolean isSubscriptionValid(Subscription sub) {
-        if (!"ACTIVE".equalsIgnoreCase(sub.getStatus())) return false;
+        if (!"ACTIVE".equalsIgnoreCase(sub.getStatus())
+                && !"TRIALING".equalsIgnoreCase(sub.getStatus())) return false;
         return sub.getCurrentPeriodEnd() == null || sub.getCurrentPeriodEnd().isAfter(Instant.now());
     }
 }

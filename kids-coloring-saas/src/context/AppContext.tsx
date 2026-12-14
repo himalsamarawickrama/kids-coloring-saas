@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { colorJoyApi, setAccessToken } from '../api/client';
 import { COLORING_BOOKS, type BookCategory, type ColoringBook } from '../data/mockCatalog';
 import { DEMO_CAT_PAGE } from '../features/studio/cat';
@@ -9,7 +9,7 @@ export interface ParentUser {
   email: string;
   name: string;
   role: 'PARENT' | 'ADMIN';
-  subscriptionStatus: 'NONE' | 'ACTIVE' | 'TRIALING';
+  subscriptionStatus: 'NONE' | 'ACTIVE' | 'TRIALING' | 'CANCELED';
   plan: 'MONTHLY' | 'YEARLY' | null;
 }
 
@@ -23,8 +23,7 @@ interface AppContextValue {
   loginWithGoogle: (credential: string) => Promise<void>;
   loginDemoParent: (email: string, subscribed?: boolean) => void;
   logout: () => Promise<void>;
-  subscribePlan: (plan: 'MONTHLY' | 'YEARLY') => Promise<void>;
-  cancelSubscription: () => Promise<void>;
+  refreshUserProfile: () => Promise<ParentUser>;
   refreshCatalog: () => Promise<void>;
   toggleFavorite: (bookId: string) => void;
   recordRecentPage: (pageId: string) => void;
@@ -94,8 +93,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           email: res.email,
           name: res.email.split('@')[0],
           role: res.role,
-          subscriptionStatus: res.subscribed ? 'ACTIVE' : 'NONE',
-          plan: res.subscribed ? 'YEARLY' : null,
+          subscriptionStatus: res.subscriptionStatus ?? (res.subscribed ? 'ACTIVE' : 'NONE'),
+          plan: res.plan ?? (res.subscribed ? 'YEARLY' : null),
         });
       })
       .catch(() => {
@@ -114,8 +113,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       email: res.email,
       name: res.email.split('@')[0],
       role: res.role,
-      subscriptionStatus: res.subscribed ? 'ACTIVE' : 'NONE',
-      plan: res.subscribed ? 'YEARLY' : null,
+      subscriptionStatus: res.subscriptionStatus ?? (res.subscribed ? 'ACTIVE' : 'NONE'),
+      plan: res.plan ?? (res.subscribed ? 'YEARLY' : null),
     });
   };
 
@@ -127,8 +126,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       email: res.email,
       name: res.email.split('@')[0],
       role: res.role,
-      subscriptionStatus: res.subscribed ? 'ACTIVE' : 'NONE',
-      plan: res.subscribed ? 'YEARLY' : null,
+      subscriptionStatus: res.subscriptionStatus ?? (res.subscribed ? 'ACTIVE' : 'NONE'),
+      plan: res.plan ?? (res.subscribed ? 'YEARLY' : null),
     });
   };
 
@@ -153,30 +152,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUser(null);
   };
 
-  const subscribePlan = async (plan: 'MONTHLY' | 'YEARLY') => {
-    if (backendConnected && user) {
-      await colorJoyApi.simulateSubscription(plan, true);
-    }
-    setUser((prev) =>
-      prev
-        ? { ...prev, subscriptionStatus: 'ACTIVE', plan }
-        : {
-            id: 'demo-parent-1',
-            email: 'parent@example.com',
-            name: 'Parent',
-            role: 'PARENT',
-            subscriptionStatus: 'ACTIVE',
-            plan,
-          }
-    );
-  };
-
-  const cancelSubscription = async () => {
-    if (backendConnected && user) {
-      await colorJoyApi.simulateSubscription('MONTHLY', false);
-    }
-    setUser((prev) => (prev ? { ...prev, subscriptionStatus: 'NONE', plan: null } : null));
-  };
+  const refreshUserProfile = useCallback(async (): Promise<ParentUser> => {
+    const profile = await colorJoyApi.getUserProfile();
+    const refreshedUser: ParentUser = {
+      id: profile.userId,
+      email: profile.email,
+      name: profile.email.split('@')[0],
+      role: profile.role,
+      subscriptionStatus: profile.subscriptionStatus,
+      plan: profile.plan,
+    };
+    setUser(refreshedUser);
+    return refreshedUser;
+  }, []);
 
   const toggleFavorite = (bookId: string) => {
     setFavorites((prev) => {
@@ -223,8 +211,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loginWithGoogle,
         loginDemoParent,
         logout,
-        subscribePlan,
-        cancelSubscription,
+        refreshUserProfile,
         refreshCatalog,
         toggleFavorite,
         recordRecentPage,

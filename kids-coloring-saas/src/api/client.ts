@@ -16,6 +16,16 @@ export interface ApiAuthResponse {
   email: string;
   role: 'PARENT' | 'ADMIN';
   subscribed: boolean;
+  subscriptionStatus?: 'NONE' | 'ACTIVE' | 'TRIALING' | 'CANCELED';
+  plan?: 'MONTHLY' | 'YEARLY' | null;
+}
+
+export interface ApiUserProfile {
+  userId: string;
+  email: string;
+  role: 'PARENT' | 'ADMIN';
+  subscriptionStatus: 'NONE' | 'ACTIVE' | 'TRIALING' | 'CANCELED';
+  plan: 'MONTHLY' | 'YEARLY' | null;
 }
 
 export interface ApiBookDto {
@@ -33,11 +43,11 @@ export interface ApiBookDto {
 }
 
 export interface PaddleCheckoutPayload {
-  mode: 'demo' | 'paddle';
+  mode: 'paddle';
   environment: 'sandbox' | 'production';
   priceId: string;
   customerEmail: string;
-  customData: { user_id: string; plan: string };
+  customData: { userId: string; plan: string };
   successUrl: string;
 }
 
@@ -120,6 +130,9 @@ export const colorJoyApi = {
   refreshSession: () =>
     apiFetch<ApiAuthResponse>('/auth/refresh', { method: 'POST' }, false),
 
+  getUserProfile: () =>
+    apiFetch<ApiUserProfile>('/auth/me', { method: 'GET' }),
+
   logout: () =>
     apiFetch<void>('/auth/logout', { method: 'POST' }, false),
 
@@ -150,12 +163,6 @@ export const colorJoyApi = {
     apiFetch<PaddleCheckoutPayload>('/billing/checkout', {
       method: 'POST',
       body: JSON.stringify({ plan }),
-    }),
-
-  simulateSubscription: (plan: 'MONTHLY' | 'YEARLY', active: boolean) =>
-    apiFetch('/billing/dev-simulate', {
-      method: 'POST',
-      body: JSON.stringify({ plan, active }),
     }),
 
   // Admin Content Pipeline
